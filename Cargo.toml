@@ -1,7 +1,7 @@
 [package]
 name = "rtltcp-next"
 description = "A rust implementation of rtl-tcp with better buffering and support for systemd socket activation."
-version = "0.11.0"
+version = "0.12.0"
 authors = ["Niclas Hoyer <info@niclashoyer.de>"]
 edition = "2021"
 license = "MIT OR Apache-2.0"

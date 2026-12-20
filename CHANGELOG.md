@@ -1,8 +1,9 @@
 # Changelog
-## [Unreleased]
+## [0.12.0] - 2026-12-20
 
 ### Added
 - **Startup log line listing the listening ports**, in every mode: `listening on <addr>: primary port <p>, replica port <r>`, or `… primary port <p>, no replica port`. The ports are read from the bound sockets, so they are correct under systemd socket activation. Replaces the multi-client `replica port listening on <r>` line.
+- **README documents `rtltcp-capture` and `rtltcp-replay`**, the companion tools for recording and replaying I/Q streams.
 
 ### Changed
 - **Project renamed from `rtltcp2026` to `rtltcp-next`.** The binary is now `rtltcp-next`, the library crate is `rtltcp_next`, and release archives are named `rtltcp-next-<tag>-linux-<arch>.tar.gz`.
@@ -13,6 +14,8 @@
 
 ### Fixed
 - **The bundled systemd services start the right binary**: `systemd/rtltcp.service` and `systemd/hardened_rtltcp.service` ran `/usr/local/bin/rtltcp`, the binary name from before v0.8.0. They now run `/usr/local/bin/rtltcp-next`.
+- **`--help` no longer shows the `--tcp-buffers` default twice.**
+- **README corrections**: the proxy example uses a real client, the `cargo run` lines name the binary, the command interval is 10ms everywhere, pre-built binaries are listed for x86_64 and aarch64, and the socket activation and chain-probe descriptions match the code.
 
 ## [0.11.0] - 2026-12-11
 
