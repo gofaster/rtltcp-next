@@ -1,7 +1,7 @@
 # rtltcp-next
 
-[![CI](https://github.com/dlasher/rtltcp2026/workflows/CI/badge.svg)](https://github.com/dlasher/rtltcp2026/actions)
-[![Crates.io](https://img.shields.io/crates/v/rtltcp2026.svg)](https://crates.io/crates/rtltcp2026)
+[![CI](https://github.com/gofaster/rtltcp-next/workflows/CI/badge.svg)](https://github.com/gofaster/rtltcp-next/actions)
+[![Crates.io](https://img.shields.io/crates/v/rtltcp-next.svg)](https://crates.io/crates/rtltcp-next)
 [![Rust Version](https://img.shields.io/badge/rust-1.75%2B-blue)](https://www.rust-lang.org)
 
 Fork of [dlasher/rtltcp2026](https://github.com/dlasher/rtltcp2026), which is a fork of [niclashoyer/rtltcp](https://github.com/niclashoyer/rtltcp) with stability, security, and performance improvements for production use.
@@ -62,20 +62,20 @@ Fork of [dlasher/rtltcp2026](https://github.com/dlasher/rtltcp2026), which is a 
 
 ### Download the latest binary release
 
-Grab the [latest release](https://github.com/dlasher/rtltcp2026/releases):
+Grab the [latest release](https://github.com/gofaster/rtltcp-next/releases):
 
 ```bash
 # x86_64 Linux
-wget https://github.com/dlasher/rtltcp2026/releases/download/v0.8.0/rtltcp2026-v0.8.0-linux-x86_64.tar.gz
-tar xzf rtltcp2026-v0.8.0-linux-x86_64.tar.gz
-sudo mv rtltcp2026 /usr/local/bin/
-chmod +x /usr/local/bin/rtltcp2026
+wget https://github.com/gofaster/rtltcp-next/releases/download/v0.11.0/rtltcp2026-v0.11.0-linux-x86_64.tar.gz
+tar xzf rtltcp2026-v0.11.0-linux-x86_64.tar.gz
+sudo mv rtltcp2026 /usr/local/bin/rtltcp-next
+chmod +x /usr/local/bin/rtltcp-next
 
 # aarch64 Linux (Odroid, Raspberry Pi 4/5, etc.)
-wget https://github.com/dlasher/rtltcp2026/releases/download/v0.8.0/rtltcp2026-v0.8.0-linux-aarch64.tar.gz
-tar xzf rtltcp2026-v0.8.0-linux-aarch64.tar.gz
-sudo mv rtltcp2026 /usr/local/bin/
-chmod +x /usr/local/bin/rtltcp2026
+wget https://github.com/gofaster/rtltcp-next/releases/download/v0.11.0/rtltcp2026-v0.11.0-linux-aarch64.tar.gz
+tar xzf rtltcp2026-v0.11.0-linux-aarch64.tar.gz
+sudo mv rtltcp2026 /usr/local/bin/rtltcp-next
+chmod +x /usr/local/bin/rtltcp-next
 ```
 
 ### Build from source
@@ -86,8 +86,8 @@ Requirements:
 - libsystemd-dev
 
 ```bash
-git clone https://github.com/dlasher/rtltcp2026.git
-cd rtltcp2026
+git clone https://github.com/gofaster/rtltcp-next.git
+cd rtltcp-next
 cargo build --release
 sudo cp target/release/rtltcp-next /usr/local/bin/
 ```
@@ -100,8 +100,8 @@ Pre-built binaries only cover x86_64 Linux. On ARM hardware (Odroid, Raspberry P
 sudo apt install -y librtlsdr-dev libsystemd-dev build-essential pkg-config
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source ~/.cargo/env
-git clone https://github.com/dlasher/rtltcp2026.git
-cd rtltcp2026
+git clone https://github.com/gofaster/rtltcp-next.git
+cd rtltcp-next
 cargo build --release
 sudo cp target/release/rtltcp-next /usr/local/bin/
 ```
