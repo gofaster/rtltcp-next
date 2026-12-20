@@ -25,7 +25,7 @@ mod proxy;
 pub mod stream;
 use crate::control::*;
 use crate::error::RtlTcpError;
-use crate::stream::{is_disconnect_err, OpenClients};
+use crate::stream::{is_disconnect_err, log_connection_end, OpenClients};
 
 #[derive(Parser, Debug)]
 #[clap(
@@ -216,8 +216,8 @@ fn validate_args(args: &Args) -> StdResult<(), RtlTcpError> {
                 .to_string(),
         ));
     }
-    if let Some(sp) = args.replica_port {
-        if sp == args.primary_port {
+    if let Some(replica_port) = args.replica_port {
+        if replica_port == args.primary_port {
             return Err(RtlTcpError::Config(
                 "replica-port must differ from primary-port".to_string(),
             ));
@@ -243,6 +243,37 @@ fn bind_primary_port(args: &Args) -> StdResult<TcpListener, RtlTcpError> {
     TcpListener::bind(addr).map_err(Into::into)
 }
 
+/// Bind the primary port and, with --replica-port, the replica port, then log
+/// the ports clients connect to.
+fn bind_listeners(args: &Args) -> StdResult<(TcpListener, Option<TcpListener>), RtlTcpError> {
+    let primary = bind_primary_port(args)?;
+    let replica = args
+        .replica_port
+        .map(|port| TcpListener::bind(format!("{}:{}", args.address, port)))
+        .transpose()?;
+    log_listening(&primary, replica.as_ref());
+    Ok((primary, replica))
+}
+
+/// Log the ports the primary and any replicas connect to. They come from the
+/// bound sockets, so they are right for systemd socket activation and port 0.
+fn log_listening(primary: &TcpListener, replica: Option<&TcpListener>) {
+    let primary = match primary.local_addr() {
+        Ok(addr) => addr,
+        Err(e) => return warn!("could not read the primary listening address: {e}"),
+    };
+    let replica = match replica.map(TcpListener::local_addr) {
+        None => "no replica port".to_string(),
+        Some(Ok(addr)) => format!("replica port {}", addr.port()),
+        Some(Err(e)) => format!("replica port unknown ({e})"),
+    };
+    info!(
+        "listening on {}: primary port {}, {replica}",
+        primary.ip(),
+        primary.port()
+    );
+}
+
 /// Single-client serve mode (original behavior)
 fn run_serve_single(args: Args) -> StdResult<(), RtlTcpError> {
     // Warn when binding to all interfaces
@@ -260,7 +291,7 @@ fn run_serve_single(args: Args) -> StdResult<(), RtlTcpError> {
     // Open the device before listening, so a wrong --device fails at startup.
     // It stays open across clients, as in upstream rtl_tcp.
     let (ctl, mut reader, dongle_info) = open_device(&args)?;
-    let listener = bind_primary_port(&args)?;
+    let (listener, _) = bind_listeners(&args)?;
     // Non-blocking accept, so a signal between clients is noticed.
     listener.set_nonblocking(true)?;
 
@@ -332,15 +363,10 @@ fn run_serve_single(args: Args) -> StdResult<(), RtlTcpError> {
 /// Log why a client's handling ended early: info for a client that simply
 /// went away (e.g. reset before the header was sent), warn otherwise.
 fn log_client_error(role: &str, addr: std::net::SocketAddr, e: &RtlTcpError) {
-    if is_client_disconnect(e) {
-        info!("{role} {addr} disconnected: {e}");
-    } else {
-        warn!("{role} {addr}: {e}");
+    match e {
+        RtlTcpError::Io(io) => log_connection_end(role, addr, "connection ended", io),
+        e => warn!("{role} {addr}: {e}"),
     }
-}
-
-fn is_client_disconnect(e: &RtlTcpError) -> bool {
-    matches!(e, RtlTcpError::Io(io) if is_disconnect_err(io))
 }
 
 /// Accept the next connection on a non-blocking listener; `None` once
@@ -402,11 +428,12 @@ fn serve_single_client(
             if let Some(cmd) = first {
                 apply(cmd);
             }
-            CommandSource::Plain(stream).run(&should_exit, apply);
+            let ended = CommandSource::Plain(stream).run(&should_exit, apply);
             // The client is gone: stop streaming to it.
             client_gone.store(true, Ordering::SeqCst);
             with_control(&ctl, |c| c.cancel_async_read());
             info!("control thread exiting");
+            ended
         }
     });
 
@@ -414,15 +441,19 @@ fn serve_single_client(
         client_gone: &client_gone,
         should_exit,
     };
-    let result = stream_to_client(&stream, args, ctl, reader, stop);
+    let streamed = stream_to_client(&stream, args, ctl, reader, stop);
 
     // Unblock the control thread if the stream ended first, then wait for it.
     let _ = stream.shutdown(Shutdown::Both);
     *current_client.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    if let Err(e) = thread_ctl.join() {
+    let read = thread_ctl.join().unwrap_or_else(|e| {
         warn!("control thread panicked: {e:?}");
-    }
-    result
+        Ok(())
+    });
+    // Both sides see a disconnect; the caller logs it once. A failed write
+    // comes first: the read error after it is from our own shutdown.
+    streamed?;
+    read.map_err(Into::into)
 }
 
 /// Send samples until the read is cancelled.
@@ -446,6 +477,7 @@ fn stream_to_client(
 
     let mut sent: u64 = 0;
     let mut cancelled = false;
+    let mut write_error = None;
     let read_result = reader.read_async(args.buffers, 0, |bytes| {
         if cancelled {
             return; // cancel requested; librtlsdr may deliver a few more buffers
@@ -458,11 +490,7 @@ fn stream_to_client(
             return;
         }
         if let Err(e) = out.write_all(bytes).and_then(|()| out.flush()) {
-            if is_disconnect_err(&e) {
-                info!("client stopped receiving after {sent} bytes: {e}");
-            } else {
-                warn!("stream write failed after {sent} bytes: {e}");
-            }
+            write_error = Some(e);
             cancelled = true;
             with_control(ctl, |c| c.cancel_async_read());
             return;
@@ -470,7 +498,8 @@ fn stream_to_client(
         sent += bytes.len() as u64;
     });
     info!("sent {sent} bytes to client");
-    read_outcome(read_result, cancelled || stop.requested())
+    read_outcome(read_result, cancelled || stop.requested())?;
+    write_error.map_or(Ok(()), |e| Err(e.into()))
 }
 
 /// Why a single-client stream should stop: the client left, or the server is
@@ -582,13 +611,8 @@ fn run_serve_multi(args: Args) -> StdResult<(), RtlTcpError> {
     })
     .map_err(|e| RtlTcpError::Config(format!("could not set signal handler: {e}")))?;
 
-    // Bind primary port
-    let primary_listener = bind_primary_port(&args)?;
-
-    // Bind replica port
-    let replica_port = args.replica_port.unwrap();
-    let replica_listener = TcpListener::bind(format!("{}:{}", args.address, replica_port))?;
-    info!("replica port listening on {replica_port}");
+    let (primary_listener, replica_listener) = bind_listeners(&args)?;
+    let replica_listener = replica_listener.expect("multi-client mode has --replica-port");
 
     // Start replica acceptor thread (runs for the life of the process)
     spawn_replica_acceptor(
@@ -671,9 +695,7 @@ fn run_serve_multi(args: Args) -> StdResult<(), RtlTcpError> {
                         )
                     }
                 };
-            let mrx = tx.subscribe();
-            let mexit = should_exit.clone();
-            thread::spawn(move || stream::write_client_loop(writer, mrx, &mexit));
+            spawn_primary_writer(writer, addr, tx.subscribe(), should_exit.clone());
 
             // Apply the primary's commands until it leaves; then close the
             // connection, which also stops its sample writer.
@@ -681,14 +703,14 @@ fn run_serve_multi(args: Args) -> StdResult<(), RtlTcpError> {
             if let Some(cmd) = first {
                 apply(cmd);
             }
-            commands.run(&should_exit, apply);
+            let ended = commands.run(&should_exit, apply);
             let _ = primary_stream.shutdown(Shutdown::Both);
-            Ok(())
+            Ok(ended?)
         })();
         if let Err(e) = served {
             log_client_error("primary", addr, &e);
         }
-        info!("primary disconnected, ready for reconnection");
+        info!("waiting for the next primary");
 
         if should_exit.load(Ordering::SeqCst) {
             break;
@@ -727,18 +749,21 @@ fn device_commands(
     }
 }
 
-/// After a failed read from a primary: keep waiting (a read timeout while the
-/// server is running) or stop, logging why.
-fn keep_waiting(e: &std::io::Error, should_exit: &AtomicBool) -> bool {
-    if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {
-        return !should_exit.load(Ordering::SeqCst);
-    }
-    if is_disconnect_err(e) {
-        info!("client disconnected: {e}");
-    } else {
-        warn!("read error from client: {e}");
-    }
-    false
+/// Send samples to a primary on their own thread. A disconnect is not logged
+/// here: the primary's command reader sees it too and its caller logs it.
+fn spawn_primary_writer(
+    writer: impl Write + Send + 'static,
+    addr: std::net::SocketAddr,
+    rx: broadcast::Receiver<Vec<u8>>,
+    should_exit: Arc<AtomicBool>,
+) {
+    thread::spawn(move || {
+        if let Err(e) = stream::write_client_loop(writer, rx, &should_exit) {
+            if !is_disconnect_err(&e) {
+                warn!("primary {addr}: write failed: {e}");
+            }
+        }
+    });
 }
 
 /// Where a primary's 5-byte commands come from: the socket as is, or the
@@ -753,30 +778,38 @@ impl CommandSource {
     /// the server is stopping, or `apply` returns false. A chain probe on a
     /// plain link is answered (this side does not encrypt); one inside an
     /// encrypted frame is ignored.
+    ///
+    /// Returns the read error that ended it, for the caller to log once.
     fn run(
         mut self,
         should_exit: &AtomicBool,
         mut apply: impl FnMut([u8; COMMAND_HEADER_SIZE]) -> bool,
-    ) {
+    ) -> std::io::Result<()> {
         loop {
             let commands = match self.next_commands() {
                 Ok(commands) => commands,
                 Err(e) if e.kind() == ErrorKind::InvalidData => {
                     warn!("encrypted command rejected, closing: {e}");
-                    return;
+                    return Ok(());
                 }
-                Err(e) if keep_waiting(&e, should_exit) => continue,
-                Err(_) => return,
+                // A read timeout: keep waiting while the server is running.
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    if should_exit.load(Ordering::SeqCst) {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                Err(e) => return Err(e),
             };
             if should_exit.load(Ordering::SeqCst) {
                 info!("exit flag set, stopping control thread");
-                return;
+                return Ok(());
             }
             for cmd in commands {
                 if cmd[0] == CMD_CHAIN_DETECT {
                     self.answer_chain_probe();
                 } else if !apply(cmd) {
-                    return;
+                    return Ok(());
                 }
             }
         }
@@ -940,7 +973,9 @@ fn spawn_replica_acceptor(
                     let rx = tx.subscribe();
                     let exit = should_exit.clone();
                     thread::spawn(move || {
-                        stream::write_client_loop(stream, rx, &exit);
+                        if let Err(e) = stream::write_client_loop(stream, rx, &exit) {
+                            log_connection_end("replica", addr, "write failed", &e);
+                        }
                         drop(registration);
                     });
                 }
@@ -1001,11 +1036,7 @@ fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
     })
     .map_err(|e| RtlTcpError::Config(format!("could not set signal handler: {e}")))?;
 
-    let primary_listener = bind_primary_port(&args)?;
-    let replica_listener = args
-        .replica_port
-        .map(|sp| TcpListener::bind(format!("{}:{}", args.address, sp)))
-        .transpose()?;
+    let (primary_listener, replica_listener) = bind_listeners(&args)?;
 
     let (upstream_host, upstream_port_str) = upstream
         .rsplit_once(':')
@@ -1087,9 +1118,9 @@ fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
     });
 
     // Replica acceptor (runs for the life of the process)
-    if let Some(sl) = replica_listener {
+    if let Some(listener) = replica_listener {
         spawn_replica_acceptor(
-            sl,
+            listener,
             tx.clone(),
             magic_packet.to_vec(),
             args.whitelist.clone(),
@@ -1126,12 +1157,8 @@ fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
             let first = await_first_command(&mut primary_stream, read_timeout)?;
 
             // Subscribe primary to broadcast for IQ data
-            {
-                let mrx = tx.subscribe();
-                let mexit = should_exit.clone();
-                let mstream = primary_stream.try_clone()?;
-                thread::spawn(move || stream::write_client_loop(mstream, mrx, &mexit));
-            }
+            let writer = primary_stream.try_clone()?;
+            spawn_primary_writer(writer, addr, tx.subscribe(), should_exit.clone());
 
             // Forward the primary's commands upstream until it leaves, then
             // close the connection. A chain probe from a downstream proxy is
@@ -1151,16 +1178,18 @@ fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
                 Some(cmd) => forward(cmd),
                 None => true,
             };
-            if keep_going {
-                CommandSource::Plain(primary_stream.try_clone()?).run(&should_exit, forward);
-            }
+            let ended = if keep_going {
+                CommandSource::Plain(primary_stream.try_clone()?).run(&should_exit, forward)
+            } else {
+                Ok(())
+            };
             let _ = primary_stream.shutdown(Shutdown::Both);
-            Ok(())
+            Ok(ended?)
         })();
         if let Err(e) = served {
             log_client_error("primary", addr, &e);
         }
-        info!("primary disconnected, ready for reconnection");
+        info!("waiting for the next primary");
 
         if should_exit.load(Ordering::SeqCst) {
             break;
@@ -1227,23 +1256,6 @@ fn parse_encryption_key(args: &Args) -> Result<Option<[u8; 32]>, RtlTcpError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn client_disconnect_errors_are_recognised() {
-        use std::io::Error;
-        assert!(is_client_disconnect(&RtlTcpError::Io(Error::from(
-            ErrorKind::ConnectionReset
-        ))));
-        assert!(is_client_disconnect(&RtlTcpError::Io(Error::from(
-            ErrorKind::BrokenPipe
-        ))));
-        assert!(!is_client_disconnect(&RtlTcpError::Io(Error::from(
-            ErrorKind::PermissionDenied
-        ))));
-        assert!(!is_client_disconnect(&RtlTcpError::Network(
-            "connection reset".into()
-        )));
-    }
 
     #[test]
     fn read_outcome_cancelled_is_ok() {

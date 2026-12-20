@@ -46,7 +46,7 @@ fn test_writer_loop_exits_on_flag() {
 
     let we = should_exit.clone();
     let handle = thread::spawn(move || {
-        rtltcp_next::stream::write_client_loop(writer, rx, &we);
+        rtltcp_next::stream::write_client_loop(writer, rx, &we).unwrap();
     });
 
     tx.send(vec![0x42u8; 32]).unwrap();

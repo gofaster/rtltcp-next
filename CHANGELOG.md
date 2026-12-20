@@ -1,9 +1,13 @@
 # Changelog
 ## [Unreleased]
 
+### Added
+- **Startup log line listing the listening ports**, in every mode: `listening on <addr>: primary port <p>, replica port <r>`, or `… primary port <p>, no replica port`. The ports are read from the bound sockets, so they are correct under systemd socket activation. Replaces the multi-client `replica port listening on <r>` line.
+
 ### Changed
 - **Project renamed from `rtltcp2026` to `rtltcp-next`.** The binary is now `rtltcp-next`, the library crate is `rtltcp_next`, and release archives are named `rtltcp-next-<tag>-linux-<arch>.tar.gz`.
 - **Master/slave renamed to primary/replica throughout**: `--master-port` is now `--primary-port`, `--slave-port` is `--replica-port`, and `--max-slaves` is `--max-replicas`. The old names still work as hidden aliases; `-p` and `--port` are unchanged. Help text, log and error messages use the new terms.
+- **Each client disconnect is logged once**, at info, as `<role> <addr> disconnected` (`client` in single-client mode, `primary` or `replica` otherwise), instead of up to three lines carrying the raw OS error (e.g. `client disconnected: Broken pipe (os error 32)`). The error is logged at debug. After a primary leaves, multi-client and proxy modes log `waiting for the next primary`. `stream::write_client_loop` now returns the write error that ended it instead of logging it.
 - **Encrypted chains are not compatible with `rtltcp2026`.** The handshake's confirmation string changed to `rtltcp-next encrypted chain v1`, so an `rtltcp-next` proxy and an `rtltcp2026` upstream (or the reverse) fail the handshake with "unexpected handshake confirmation". Unencrypted chains are unaffected.
 
 ## [0.11.0] - 2026-12-11
