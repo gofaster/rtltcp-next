@@ -133,8 +133,8 @@ Options:
                                        unique prefix or suffix) [default: 0]
                                        [aliases: device-index]
   -b, --buffers <BUFFERS>              number of decoding buffers [default: 15]
-  -s, --tcp-buffers <TCP_BUFFERS>      tcp sending buffer size (bytes)
-                                       [default: 512000, range: 1-10485760]
+  -s, --tcp-buffers <TCP_BUFFERS>      tcp sending buffer size in bytes (1-10485760)
+                                       [default: 512000]
       --read-timeout <READ_TIMEOUT>    socket read timeout in seconds [default: 30]
       --write-timeout <WRITE_TIMEOUT>  socket write timeout in seconds [default: 30]
       --whitelist <WHITELIST>          IP whitelist (CIDR notation)

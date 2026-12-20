@@ -9,6 +9,10 @@
 - **Master/slave renamed to primary/replica throughout**: `--master-port` is now `--primary-port`, `--slave-port` is `--replica-port`, and `--max-slaves` is `--max-replicas`. The old names still work as hidden aliases; `-p` and `--port` are unchanged. Help text, log and error messages use the new terms.
 - **Each client disconnect is logged once**, at info, as `<role> <addr> disconnected` (`client` in single-client mode, `primary` or `replica` otherwise), instead of up to three lines carrying the raw OS error (e.g. `client disconnected: Broken pipe (os error 32)`). The error is logged at debug. After a primary leaves, multi-client and proxy modes log `waiting for the next primary`. `stream::write_client_loop` now returns the write error that ended it instead of logging it.
 - **Encrypted chains are not compatible with `rtltcp2026`.** The handshake's confirmation string changed to `rtltcp-next encrypted chain v1`, so an `rtltcp-next` proxy and an `rtltcp2026` upstream (or the reverse) fail the handshake with "unexpected handshake confirmation". Unencrypted chains are unaffected.
+- **`systemd/rtltcp.socket` listens on `127.0.0.1:1234`** instead of `[::]:1234`, matching the server's default bind address. If you installed this file and need clients on other machines to connect, set `ListenStream=0.0.0.0:1234` (or `[::]:1234`) in your copy.
+
+### Fixed
+- **The bundled systemd services start the right binary**: `systemd/rtltcp.service` and `systemd/hardened_rtltcp.service` ran `/usr/local/bin/rtltcp`, the binary name from before v0.8.0. They now run `/usr/local/bin/rtltcp-next`.
 
 ## [0.11.0] - 2026-12-11
 

@@ -86,7 +86,7 @@ struct Args {
     #[clap(short, long, default_value_t = 15)]
     buffers: u32,
 
-    /// tcp sending buffer size (bytes) [default: 512000, range: 1-10485760]
+    /// tcp sending buffer size in bytes (1-10485760)
     #[clap(short = 's', long, default_value_t = 512000)]
     tcp_buffers: usize,
 
