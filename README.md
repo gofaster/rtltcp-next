@@ -63,19 +63,17 @@ Fork of [dlasher/rtltcp2026](https://github.com/dlasher/rtltcp2026), which is a 
 
 Grab the [latest release](https://github.com/gofaster/rtltcp-next/releases):
 
-> **Note:** v0.11.0 was released before the project was renamed. Its archives and binary are still named `rtltcp2026`, and it only accepts the old flag names (`--master-port`, `--slave-port`, `--max-slaves`). The examples below use the new names, which need a build from source until the next release.
-
 ```bash
 # x86_64 Linux
-wget https://github.com/gofaster/rtltcp-next/releases/download/v0.11.0/rtltcp2026-v0.11.0-linux-x86_64.tar.gz
-tar xzf rtltcp2026-v0.11.0-linux-x86_64.tar.gz
-sudo mv rtltcp2026 /usr/local/bin/rtltcp-next
+wget https://github.com/gofaster/rtltcp-next/releases/download/v0.12.0/rtltcp-next-v0.12.0-linux-x86_64.tar.gz
+tar xzf rtltcp-next-v0.12.0-linux-x86_64.tar.gz
+sudo mv rtltcp-next /usr/local/bin/
 chmod +x /usr/local/bin/rtltcp-next
 
 # aarch64 Linux (Odroid, Raspberry Pi 4/5, etc.)
-wget https://github.com/gofaster/rtltcp-next/releases/download/v0.11.0/rtltcp2026-v0.11.0-linux-aarch64.tar.gz
-tar xzf rtltcp2026-v0.11.0-linux-aarch64.tar.gz
-sudo mv rtltcp2026 /usr/local/bin/rtltcp-next
+wget https://github.com/gofaster/rtltcp-next/releases/download/v0.12.0/rtltcp-next-v0.12.0-linux-aarch64.tar.gz
+tar xzf rtltcp-next-v0.12.0-linux-aarch64.tar.gz
+sudo mv rtltcp-next /usr/local/bin/
 chmod +x /usr/local/bin/rtltcp-next
 ```
 
@@ -548,7 +546,7 @@ The format is implemented in `src/encryption.rs`. It replaces the unauthenticate
 
 ## Migration Guide
 
-### From v0.11.x to the next release
+### From v0.11.x to v0.12.0
 
 1. **The binary is renamed from `rtltcp2026` to `rtltcp-next`**, and the library crate from `rtltcp2026` to `rtltcp_next`. Update service files, scripts and `use` paths.
 2. **Master/slave is now primary/replica**: `--master-port` is `--primary-port`, `--slave-port` is `--replica-port`, and `--max-slaves` is `--max-replicas`. The old names still work as hidden aliases, so existing invocations keep running; `-p` and `--port` are unchanged.
