@@ -1,4 +1,11 @@
 # Changelog
+## [Unreleased]
+
+### Changed
+- **Project renamed from `rtltcp2026` to `rtltcp-next`.** The binary is now `rtltcp-next`, the library crate is `rtltcp_next`, and release archives are named `rtltcp-next-<tag>-linux-<arch>.tar.gz`.
+- **Master/slave renamed to primary/replica throughout**: `--master-port` is now `--primary-port`, `--slave-port` is `--replica-port`, and `--max-slaves` is `--max-replicas`. The old names still work as hidden aliases; `-p` and `--port` are unchanged. Help text, log and error messages use the new terms.
+- **Encrypted chains are not compatible with `rtltcp2026`.** The handshake's confirmation string changed to `rtltcp-next encrypted chain v1`, so an `rtltcp-next` proxy and an `rtltcp2026` upstream (or the reverse) fail the handshake with "unexpected handshake confirmation". Unencrypted chains are unaffected.
+
 ## [0.11.0] - 2026-12-11
 
 ### Added

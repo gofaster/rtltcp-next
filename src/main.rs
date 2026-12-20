@@ -44,22 +44,22 @@ struct Args {
     #[clap(short, long, default_value = "127.0.0.1")]
     address: String,
 
-    /// master port — accepts the driver connection (alias for --port)
+    /// primary port — accepts the driver connection (alias for --port)
     #[clap(
         short = 'p',
-        long = "master-port",
-        alias = "port",
+        long = "primary-port",
+        aliases = &["port", "master-port"],
         default_value_t = 1234
     )]
-    master_port: u16,
+    primary_port: u16,
 
-    /// slave port — accepts read-only consumer connections
-    #[clap(long)]
-    slave_port: Option<u16>,
+    /// replica port — accepts read-only consumer connections
+    #[clap(long, alias = "slave-port")]
+    replica_port: Option<u16>,
 
-    /// maximum number of connected slaves
-    #[clap(long, default_value_t = 10)]
-    max_slaves: usize,
+    /// maximum number of connected replicas
+    #[clap(long, alias = "max-slaves", default_value_t = 10)]
+    max_replicas: usize,
 
     /// upstream rtltcp server (host:port) for proxy mode
     #[clap(long)]
@@ -144,7 +144,7 @@ fn main() {
     let args = Args::parse();
     if let Err(e) = run(args) {
         // stderr, like any CLI error (the log goes to stdout).
-        eprintln!("rtltcp2026: {e}");
+        eprintln!("rtltcp-next: {e}");
         std::process::exit(1);
     }
 }
@@ -155,7 +155,7 @@ fn run(args: Args) -> StdResult<(), RtlTcpError> {
     match args.mode.as_str() {
         "proxy" => run_proxy_multi(args),
         "serve" => {
-            if args.slave_port.is_some() {
+            if args.replica_port.is_some() {
                 run_serve_multi(args)
             } else {
                 run_serve_single(args)
@@ -208,27 +208,27 @@ fn validate_args(args: &Args) -> StdResult<(), RtlTcpError> {
     }
     if (args.key.is_some() || args.key_file.is_some())
         && args.mode != "proxy"
-        && args.slave_port.is_none()
+        && args.replica_port.is_none()
     {
         return Err(RtlTcpError::Config(
-            "--key/--key-file need multi-client serve mode (--slave-port) or proxy mode; \
+            "--key/--key-file need multi-client serve mode (--replica-port) or proxy mode; \
              single-client mode has no encryption"
                 .to_string(),
         ));
     }
-    if let Some(sp) = args.slave_port {
-        if sp == args.master_port {
+    if let Some(sp) = args.replica_port {
+        if sp == args.primary_port {
             return Err(RtlTcpError::Config(
-                "slave-port must differ from master-port".to_string(),
+                "replica-port must differ from primary-port".to_string(),
             ));
         }
     }
     Ok(())
 }
 
-/// Bind master port with systemd socket activation support
-fn bind_master_port(args: &Args) -> StdResult<TcpListener, RtlTcpError> {
-    let addr = format!("{}:{}", args.address, args.master_port);
+/// Bind primary port with systemd socket activation support
+fn bind_primary_port(args: &Args) -> StdResult<TcpListener, RtlTcpError> {
+    let addr = format!("{}:{}", args.address, args.primary_port);
     #[cfg(feature = "systemd")]
     {
         let mut listenfd = ListenFd::from_env();
@@ -260,7 +260,7 @@ fn run_serve_single(args: Args) -> StdResult<(), RtlTcpError> {
     // Open the device before listening, so a wrong --device fails at startup.
     // It stays open across clients, as in upstream rtl_tcp.
     let (ctl, mut reader, dongle_info) = open_device(&args)?;
-    let listener = bind_master_port(&args)?;
+    let listener = bind_primary_port(&args)?;
     // Non-blocking accept, so a signal between clients is noticed.
     listener.set_nonblocking(true)?;
 
@@ -538,7 +538,7 @@ fn open_device(
     ))
 }
 
-/// Multi-client serve mode with master+slave ports and broadcast fan-out to slaves
+/// Multi-client serve mode with primary+replica ports and broadcast fan-out to replicas
 fn run_serve_multi(args: Args) -> StdResult<(), RtlTcpError> {
     let read_timeout = Duration::from_secs(args.read_timeout);
 
@@ -560,58 +560,58 @@ fn run_serve_multi(args: Args) -> StdResult<(), RtlTcpError> {
     let (tx, _rx) = stream::new_broadcast(stream::DEFAULT_BROADCAST_CAPACITY);
     let should_exit = Arc::new(AtomicBool::new(false));
     let (sender, receiver) = sync_channel(1);
-    let masters = OpenClients::default();
-    let slaves = OpenClients::default();
+    let primaries = OpenClients::default();
+    let replicas = OpenClients::default();
     let encryption_key = parse_encryption_key(&args)?;
 
     // Signal handler: sets the exit flag and closes client sockets, which
-    // unblocks the master's command read.
+    // unblocks the primary's command read.
     ctrlc::set_handler({
         let s = sender.clone();
         let exit = should_exit.clone();
-        let masters = masters.clone();
-        let slaves = slaves.clone();
+        let primaries = primaries.clone();
+        let replicas = replicas.clone();
         move || {
             info!("received signal, shutting down");
             // Set before cancelling, so the read thread sees a requested stop.
             exit.store(true, Ordering::SeqCst);
             let _ = s.try_send(());
-            masters.shutdown_all();
-            slaves.shutdown_all();
+            primaries.shutdown_all();
+            replicas.shutdown_all();
         }
     })
     .map_err(|e| RtlTcpError::Config(format!("could not set signal handler: {e}")))?;
 
-    // Bind master port
-    let master_listener = bind_master_port(&args)?;
+    // Bind primary port
+    let primary_listener = bind_primary_port(&args)?;
 
-    // Bind slave port
-    let slave_port = args.slave_port.unwrap();
-    let slave_listener = TcpListener::bind(format!("{}:{}", args.address, slave_port))?;
-    info!("slave port listening on {slave_port}");
+    // Bind replica port
+    let replica_port = args.replica_port.unwrap();
+    let replica_listener = TcpListener::bind(format!("{}:{}", args.address, replica_port))?;
+    info!("replica port listening on {replica_port}");
 
-    // Start slave acceptor thread (runs for the life of the process)
-    spawn_slave_acceptor(
-        slave_listener,
+    // Start replica acceptor thread (runs for the life of the process)
+    spawn_replica_acceptor(
+        replica_listener,
         tx.clone(),
         magic_packet.to_vec(),
         args.whitelist.clone(),
-        args.max_slaves,
+        args.max_replicas,
         args.tcp_buffers,
         should_exit.clone(),
-        slaves.clone(),
+        replicas.clone(),
     );
 
     // Cancel thread (listens for shutdown signal)
     let thread_cancel = spawn_cancel_thread(ctl.clone(), receiver, should_exit.clone());
 
-    // USB read callback → broadcast (on its own thread so master accept can loop)
+    // USB read callback → broadcast (on its own thread so primary accept can loop)
     let btx = tx.clone();
     let s = sender.clone();
     let read_thread = thread::spawn({
         let should_exit = should_exit.clone();
-        let masters = masters.clone();
-        let slaves = slaves.clone();
+        let primaries = primaries.clone();
+        let replicas = replicas.clone();
         move || {
             let result = reader.read_async(args.buffers, 0, move |bytes| {
                 if btx.send(bytes.to_vec()).is_err() {
@@ -624,48 +624,49 @@ fn run_serve_multi(args: Args) -> StdResult<(), RtlTcpError> {
             if let Err(ref e) = outcome {
                 error!("{e}; shutting down");
                 should_exit.store(true, Ordering::SeqCst);
-                masters.shutdown_all();
-                slaves.shutdown_all();
+                primaries.shutdown_all();
+                replicas.shutdown_all();
             }
             outcome
         }
     });
 
-    // Master reconnection loop (non-blocking accept so Ctrl-C can interrupt)
-    master_listener.set_nonblocking(true)?;
-    while let Some((mut master_stream, addr)) = accept_until_exit(&master_listener, &should_exit) {
+    // Primary reconnection loop (non-blocking accept so Ctrl-C can interrupt)
+    primary_listener.set_nonblocking(true)?;
+    while let Some((mut primary_stream, addr)) = accept_until_exit(&primary_listener, &should_exit)
+    {
         let client_ip = addr.ip().to_canonical().to_string();
         if check_whitelist(&client_ip, &args.whitelist).is_err() {
             warn!(target: "rtltcp", "Connection from {client_ip} refused — not in whitelist");
             continue;
         }
-        info!("master connected from {addr}");
+        info!("primary connected from {addr}");
         // A failure here concerns this client only: log it and keep serving.
         let served = (|| -> StdResult<(), RtlTcpError> {
-            master_stream.set_nonblocking(false)?;
-            master_stream.set_read_timeout(Some(read_timeout))?;
-            master_stream.set_write_timeout(Some(Duration::from_secs(args.write_timeout)))?;
+            primary_stream.set_nonblocking(false)?;
+            primary_stream.set_read_timeout(Some(read_timeout))?;
+            primary_stream.set_write_timeout(Some(Duration::from_secs(args.write_timeout)))?;
 
-            let _registration = masters.add(&master_stream)?;
+            let _registration = primaries.add(&primary_stream)?;
 
             // The header goes first, before any samples.
-            let mut bufw = BufWriter::with_capacity(args.tcp_buffers, master_stream.try_clone()?);
+            let mut bufw = BufWriter::with_capacity(args.tcp_buffers, primary_stream.try_clone()?);
             bufw.write_all(magic_packet)?;
             bufw.flush()?;
 
-            // With a key, the master must complete the encrypted handshake
+            // With a key, the primary must complete the encrypted handshake
             // before it gets samples or can send a command.
             let (writer, commands, first): (Box<dyn Write + Send>, CommandSource, _) =
                 match encryption_key {
                     Some(key) => {
-                        let (w, c) = encrypted_master(&mut master_stream, &key, read_timeout)?;
+                        let (w, c) = encrypted_primary(&mut primary_stream, &key, read_timeout)?;
                         (w, c, None)
                     }
                     None => {
-                        let first = await_first_command(&mut master_stream, read_timeout)?;
+                        let first = await_first_command(&mut primary_stream, read_timeout)?;
                         (
-                            Box::new(master_stream.try_clone()?),
-                            CommandSource::Plain(master_stream.try_clone()?),
+                            Box::new(primary_stream.try_clone()?),
+                            CommandSource::Plain(primary_stream.try_clone()?),
                             first,
                         )
                     }
@@ -674,20 +675,20 @@ fn run_serve_multi(args: Args) -> StdResult<(), RtlTcpError> {
             let mexit = should_exit.clone();
             thread::spawn(move || stream::write_client_loop(writer, mrx, &mexit));
 
-            // Apply the master's commands until it leaves; then close the
+            // Apply the primary's commands until it leaves; then close the
             // connection, which also stops its sample writer.
             let mut apply = device_commands(ctl.clone(), Arc::new(Mutex::new(0u64)));
             if let Some(cmd) = first {
                 apply(cmd);
             }
             commands.run(&should_exit, apply);
-            let _ = master_stream.shutdown(Shutdown::Both);
+            let _ = primary_stream.shutdown(Shutdown::Both);
             Ok(())
         })();
         if let Err(e) = served {
-            log_client_error("master", addr, &e);
+            log_client_error("primary", addr, &e);
         }
-        info!("master disconnected, ready for reconnection");
+        info!("primary disconnected, ready for reconnection");
 
         if should_exit.load(Ordering::SeqCst) {
             break;
@@ -701,14 +702,14 @@ fn run_serve_multi(args: Args) -> StdResult<(), RtlTcpError> {
         .join()
         .unwrap_or_else(|_| Err(RtlTcpError::Device("sample read thread panicked".into())));
 
-    masters.shutdown_all();
-    slaves.shutdown_all();
+    primaries.shutdown_all();
+    replicas.shutdown_all();
 
     info!("multi-client serve shut down");
     read_result
 }
 
-/// Apply a master's commands to the device, spaced out so none is dropped.
+/// Apply a primary's commands to the device, spaced out so none is dropped.
 fn device_commands(
     ctl: SharedController,
     unknown_command_count: Arc<Mutex<u64>>,
@@ -726,7 +727,7 @@ fn device_commands(
     }
 }
 
-/// After a failed read from a master: keep waiting (a read timeout while the
+/// After a failed read from a primary: keep waiting (a read timeout while the
 /// server is running) or stop, logging why.
 fn keep_waiting(e: &std::io::Error, should_exit: &AtomicBool) -> bool {
     if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {
@@ -740,7 +741,7 @@ fn keep_waiting(e: &std::io::Error, should_exit: &AtomicBool) -> bool {
     false
 }
 
-/// Where a master's 5-byte commands come from: the socket as is, or the
+/// Where a primary's 5-byte commands come from: the socket as is, or the
 /// authenticated frames of an encrypted link.
 enum CommandSource {
     Plain(TcpStream),
@@ -748,7 +749,7 @@ enum CommandSource {
 }
 
 impl CommandSource {
-    /// Pass each command to `apply` until the master leaves, a read fails,
+    /// Pass each command to `apply` until the primary leaves, a read fails,
     /// the server is stopping, or `apply` returns false. A chain probe on a
     /// plain link is answered (this side does not encrypt); one inside an
     /// encrypted frame is ignored.
@@ -811,7 +812,7 @@ impl CommandSource {
     }
 }
 
-/// Tell a downstream proxy that this server is an rtltcp2026 chain without
+/// Tell a downstream proxy that this server is an rtltcp-next chain without
 /// encryption.
 fn answer_plain_chain_probe(stream: &mut TcpStream) {
     info!("chain detection probe from downstream proxy");
@@ -820,11 +821,11 @@ fn answer_plain_chain_probe(stream: &mut TcpStream) {
     }
 }
 
-/// How long a new plain master may take to send its first command before
+/// How long a new plain primary may take to send its first command before
 /// samples start.
 const FIRST_COMMAND_GRACE: Duration = Duration::from_millis(500);
 
-/// Before samples start, give a new plain master a moment to send its first
+/// Before samples start, give a new plain primary a moment to send its first
 /// command. A proxy sends its chain probe straight after the header, and the
 /// ack must reach it before any sample, or the proxy would read samples as
 /// the ack and the ack would end up in the sample stream. Answers a probe;
@@ -853,21 +854,21 @@ fn await_first_command(
     Ok(Some(cmd))
 }
 
-/// With `--key`, a new master must be an encrypted proxy: its first command
+/// With `--key`, a new primary must be an encrypted proxy: its first command
 /// has to be the chain probe, followed by the handshake. Returns the
 /// session's sample writer and command source.
-fn encrypted_master(
+fn encrypted_primary(
     stream: &mut TcpStream,
     key: &encryption::Key,
     read_timeout: Duration,
 ) -> StdResult<(Box<dyn Write + Send>, CommandSource), RtlTcpError> {
-    // A master that stays silent must not hold the only master slot.
+    // A primary that stays silent must not hold the only primary slot.
     stream.set_read_timeout(Some(encryption::HANDSHAKE_TIMEOUT))?;
     let mut probe = [0u8; COMMAND_HEADER_SIZE];
     stream.read_exact(&mut probe).map_err(|e| match e.kind() {
         ErrorKind::WouldBlock | ErrorKind::TimedOut => RtlTcpError::Network(format!(
-            "no encrypted handshake within {}s; closing (--key is set, so the master port \
-             only accepts an encrypted rtltcp2026 proxy)",
+            "no encrypted handshake within {}s; closing (--key is set, so the primary port \
+             only accepts an encrypted rtltcp-next proxy)",
             encryption::HANDSHAKE_TIMEOUT.as_secs()
         )),
         _ => e.into(),
@@ -875,7 +876,7 @@ fn encrypted_master(
     if probe[0] != CMD_CHAIN_DETECT {
         return Err(RtlTcpError::Network(format!(
             "sent command {probe:?} without the encrypted handshake; closing (--key is set, \
-             so the master port only accepts an encrypted rtltcp2026 proxy)"
+             so the primary port only accepts an encrypted rtltcp-next proxy)"
         )));
     }
     info!("chain detection probe from downstream proxy");
@@ -883,7 +884,7 @@ fn encrypted_master(
     info!("performing encrypted handshake");
     let session = encryption::upstream_handshake(stream, key).map_err(|e| {
         RtlTcpError::Network(format!(
-            "encrypted handshake failed; the master needs the same --key as this server ({e})"
+            "encrypted handshake failed; the primary needs the same --key as this server ({e})"
         ))
     })?;
     stream.set_read_timeout(Some(read_timeout))?;
@@ -892,17 +893,17 @@ fn encrypted_master(
     Ok((Box::new(writer), CommandSource::Encrypted(reader)))
 }
 
-/// Spawn the slave acceptor thread with non-blocking accept loop
+/// Spawn the replica acceptor thread with non-blocking accept loop
 #[allow(clippy::too_many_arguments)]
-fn spawn_slave_acceptor(
+fn spawn_replica_acceptor(
     listener: TcpListener,
     tx: broadcast::Sender<Vec<u8>>,
     magic: Vec<u8>,
     whitelist: Vec<String>,
-    max_slaves: usize,
+    max_replicas: usize,
     tcp_buffers: usize,
     should_exit: Arc<AtomicBool>,
-    slaves: OpenClients,
+    replicas: OpenClients,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         listener.set_nonblocking(true).ok();
@@ -914,22 +915,22 @@ fn spawn_slave_acceptor(
                 Ok((stream, addr)) => {
                     let ip = addr.ip().to_canonical().to_string();
                     if let Err(e) = check_whitelist(&ip, &whitelist) {
-                        warn!("slave {ip} refused: {e}");
+                        warn!("replica {ip} refused: {e}");
                         continue;
                     }
-                    // Count connected slaves, not connections since startup.
+                    // Count connected replicas, not connections since startup.
                     // Over the limit, close the connection (dropping `stream`)
                     // so the client sees a refusal rather than a silent hang.
-                    if slaves.len() >= max_slaves {
-                        warn!("slave {addr} refused: {max_slaves} slaves already connected (--max-slaves)");
+                    if replicas.len() >= max_replicas {
+                        warn!("replica {addr} refused: {max_replicas} replicas already connected (--max-replicas)");
                         continue;
                     }
-                    info!("slave connected from {addr}");
+                    info!("replica connected from {addr}");
                     stream.set_write_timeout(Some(Duration::from_secs(30))).ok();
-                    let registration = match slaves.add(&stream) {
+                    let registration = match replicas.add(&stream) {
                         Ok(r) => r,
                         Err(e) => {
-                            warn!("slave {addr}: {e}");
+                            warn!("replica {addr}: {e}");
                             continue;
                         }
                     };
@@ -947,7 +948,7 @@ fn spawn_slave_acceptor(
                     thread::sleep(Duration::from_millis(10));
                 }
                 Err(e) => {
-                    warn!("slave accept error: {e}");
+                    warn!("replica accept error: {e}");
                     thread::sleep(Duration::from_millis(100));
                 }
             }
@@ -972,7 +973,7 @@ fn spawn_cancel_thread(
     })
 }
 
-/// Proxy mode: connect upstream, accept local master+slaves, fan-out
+/// Proxy mode: connect upstream, accept local primary+replicas, fan-out
 fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
     let upstream = args
         .upstream
@@ -982,27 +983,27 @@ fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
 
     let should_exit = Arc::new(AtomicBool::new(false));
     let (sender, _receiver) = sync_channel(1);
-    let masters = OpenClients::default();
-    let slaves = OpenClients::default();
+    let primaries = OpenClients::default();
+    let replicas = OpenClients::default();
 
     ctrlc::set_handler({
         let s = sender.clone();
         let e = should_exit.clone();
-        let masters = masters.clone();
-        let slaves = slaves.clone();
+        let primaries = primaries.clone();
+        let replicas = replicas.clone();
         move || {
             info!("received signal");
             let _ = s.try_send(());
             e.store(true, Ordering::SeqCst);
-            masters.shutdown_all();
-            slaves.shutdown_all();
+            primaries.shutdown_all();
+            replicas.shutdown_all();
         }
     })
     .map_err(|e| RtlTcpError::Config(format!("could not set signal handler: {e}")))?;
 
-    let master_listener = bind_master_port(&args)?;
-    let slave_listener = args
-        .slave_port
+    let primary_listener = bind_primary_port(&args)?;
+    let replica_listener = args
+        .replica_port
         .map(|sp| TcpListener::bind(format!("{}:{}", args.address, sp)))
         .transpose()?;
 
@@ -1015,7 +1016,7 @@ fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
 
     let encryption_key = parse_encryption_key(&args)?;
 
-    // Connect upstream once — survives master reconnections
+    // Connect upstream once — survives primary reconnections
     let upstream_conn = proxy::connect_upstream(
         upstream_host,
         upstream_port,
@@ -1052,8 +1053,8 @@ fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
     let thread_upstream = thread::spawn({
         let utx = tx.clone();
         let uexit = should_exit.clone();
-        let masters = masters.clone();
-        let slaves = slaves.clone();
+        let primaries = primaries.clone();
+        let replicas = replicas.clone();
         move || -> StdResult<(), RtlTcpError> {
             loop {
                 match upstream_reader.next_chunk() {
@@ -1076,8 +1077,8 @@ fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
                         };
                         error!("{err}; shutting down");
                         uexit.store(true, Ordering::SeqCst);
-                        masters.shutdown_all();
-                        slaves.shutdown_all();
+                        primaries.shutdown_all();
+                        replicas.shutdown_all();
                         return Err(err);
                     }
                 }
@@ -1085,53 +1086,54 @@ fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
         }
     });
 
-    // Slave acceptor (runs for the life of the process)
-    if let Some(sl) = slave_listener {
-        spawn_slave_acceptor(
+    // Replica acceptor (runs for the life of the process)
+    if let Some(sl) = replica_listener {
+        spawn_replica_acceptor(
             sl,
             tx.clone(),
             magic_packet.to_vec(),
             args.whitelist.clone(),
-            args.max_slaves,
+            args.max_replicas,
             args.tcp_buffers,
             should_exit.clone(),
-            slaves.clone(),
+            replicas.clone(),
         );
     }
 
-    master_listener.set_nonblocking(true)?;
+    primary_listener.set_nonblocking(true)?;
 
-    // Master reconnection loop
-    while let Some((mut master_stream, addr)) = accept_until_exit(&master_listener, &should_exit) {
+    // Primary reconnection loop
+    while let Some((mut primary_stream, addr)) = accept_until_exit(&primary_listener, &should_exit)
+    {
         let client_ip = addr.ip().to_canonical().to_string();
         if check_whitelist(&client_ip, &args.whitelist).is_err() {
             warn!(target: "rtltcp", "Connection from {client_ip} refused — not in whitelist");
             continue;
         }
-        info!("master connected from {addr}");
+        info!("primary connected from {addr}");
         // A failure here concerns this client only: log it and keep serving.
         let served = (|| -> StdResult<(), RtlTcpError> {
-            master_stream.set_nonblocking(false)?;
-            master_stream.set_read_timeout(Some(read_timeout))?;
-            master_stream.set_write_timeout(Some(Duration::from_secs(args.write_timeout)))?;
-            let _registration = masters.add(&master_stream)?;
+            primary_stream.set_nonblocking(false)?;
+            primary_stream.set_read_timeout(Some(read_timeout))?;
+            primary_stream.set_write_timeout(Some(Duration::from_secs(args.write_timeout)))?;
+            let _registration = primaries.add(&primary_stream)?;
 
-            // Send cached magic packet to local master
-            let mut bufw = BufWriter::with_capacity(args.tcp_buffers, master_stream.try_clone()?);
+            // Send cached magic packet to local primary
+            let mut bufw = BufWriter::with_capacity(args.tcp_buffers, primary_stream.try_clone()?);
             bufw.write_all(&magic_packet)?;
             bufw.flush()?;
 
-            let first = await_first_command(&mut master_stream, read_timeout)?;
+            let first = await_first_command(&mut primary_stream, read_timeout)?;
 
-            // Subscribe master to broadcast for IQ data
+            // Subscribe primary to broadcast for IQ data
             {
                 let mrx = tx.subscribe();
                 let mexit = should_exit.clone();
-                let mstream = master_stream.try_clone()?;
+                let mstream = primary_stream.try_clone()?;
                 thread::spawn(move || stream::write_client_loop(mstream, mrx, &mexit));
             }
 
-            // Forward the master's commands upstream until it leaves, then
+            // Forward the primary's commands upstream until it leaves, then
             // close the connection. A chain probe from a downstream proxy is
             // answered here, not forwarded.
             let mut rate_limiter = RateLimiter::new(COMMAND_RATE_LIMIT_INTERVAL);
@@ -1150,15 +1152,15 @@ fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
                 None => true,
             };
             if keep_going {
-                CommandSource::Plain(master_stream.try_clone()?).run(&should_exit, forward);
+                CommandSource::Plain(primary_stream.try_clone()?).run(&should_exit, forward);
             }
-            let _ = master_stream.shutdown(Shutdown::Both);
+            let _ = primary_stream.shutdown(Shutdown::Both);
             Ok(())
         })();
         if let Err(e) = served {
-            log_client_error("master", addr, &e);
+            log_client_error("primary", addr, &e);
         }
-        info!("master disconnected, ready for reconnection");
+        info!("primary disconnected, ready for reconnection");
 
         if should_exit.load(Ordering::SeqCst) {
             break;
@@ -1167,8 +1169,8 @@ fn run_proxy_multi(args: Args) -> StdResult<(), RtlTcpError> {
 
     // Full shutdown
     should_exit.store(true, Ordering::SeqCst);
-    masters.shutdown_all();
-    slaves.shutdown_all();
+    primaries.shutdown_all();
+    replicas.shutdown_all();
     let _ = sender.try_send(());
     let _ = upstream_socket.shutdown(Shutdown::Both);
     let upstream_result = thread_upstream
@@ -1289,18 +1291,18 @@ mod tests {
 
     #[test]
     fn device_flag_forms() {
-        assert_eq!(device_arg(&["rtltcp2026"]), "0");
-        assert_eq!(device_arg(&["rtltcp2026", "-d", "1"]), "1");
+        assert_eq!(device_arg(&["rtltcp-next"]), "0");
+        assert_eq!(device_arg(&["rtltcp-next", "-d", "1"]), "1");
         assert_eq!(
-            device_arg(&["rtltcp2026", "--device", "ADSB-1090"]),
+            device_arg(&["rtltcp-next", "--device", "ADSB-1090"]),
             "ADSB-1090"
         );
         // Old flag name still accepted
-        assert_eq!(device_arg(&["rtltcp2026", "--device-index", "2"]), "2");
+        assert_eq!(device_arg(&["rtltcp-next", "--device-index", "2"]), "2");
     }
 
     fn parse(argv: &[&str]) -> Args {
-        let mut full = vec!["rtltcp2026"];
+        let mut full = vec!["rtltcp-next"];
         full.extend_from_slice(argv);
         Args::try_parse_from(full).unwrap()
     }
@@ -1315,7 +1317,7 @@ mod tests {
             err.contains("single-client mode has no encryption"),
             "{err}"
         );
-        assert!(validate_args(&parse(&["--key", key, "--slave-port", "1235"])).is_ok());
+        assert!(validate_args(&parse(&["--key", key, "--replica-port", "1235"])).is_ok());
         assert!(validate_args(&parse(&[
             "--mode",
             "proxy",
@@ -1375,7 +1377,7 @@ mod tests {
     #[test]
     fn startup_flag_errors() {
         let bad = |argv: &[&str]| {
-            let mut full = vec!["rtltcp2026"];
+            let mut full = vec!["rtltcp-next"];
             full.extend_from_slice(argv);
             match Args::try_parse_from(full) {
                 Err(_) => true,

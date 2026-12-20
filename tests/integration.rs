@@ -1,4 +1,4 @@
-//! Comprehensive integration tests for rtltcp2026
+//! Comprehensive integration tests for rtltcp-next
 //!
 //! These tests verify functionality without requiring
 //! an RTL-SDR dongle. They test what can be tested without hardware.
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 /// Verify the binary exists and can print help
 #[test]
 fn binary_exists_and_prints_help() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp2026"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp-next"))
         .arg("--help")
         .output()
         .expect("failed to execute binary");
@@ -37,7 +37,7 @@ fn binary_exists_and_prints_help() {
 /// Verify the binary prints version
 #[test]
 fn binary_prints_version() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp2026"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp-next"))
         .arg("--version")
         .output()
         .expect("failed to execute binary");
@@ -50,7 +50,7 @@ fn binary_prints_version() {
 /// Test that help output contains all CLI options
 #[test]
 fn help_shows_all_options() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp2026"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp-next"))
         .arg("--help")
         .output()
         .expect("failed to execute binary");
@@ -63,7 +63,7 @@ fn help_shows_all_options() {
         "-a",
         "--address",
         "-p",
-        "--master-port",
+        "--primary-port",
         "-d",
         "--device",
         "device-index", // alias kept for existing scripts
@@ -87,7 +87,7 @@ fn help_shows_all_options() {
 /// Test that short flags work
 #[test]
 fn short_flags_work() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp2026"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp-next"))
         .arg("-h")
         .output()
         .expect("failed to execute binary");
@@ -97,7 +97,7 @@ fn short_flags_work() {
 
 #[test]
 fn help_shows_new_proxy_options() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp2026"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp-next"))
         .arg("--help")
         .output()
         .expect("failed to execute binary");
@@ -106,11 +106,17 @@ fn help_shows_new_proxy_options() {
 
     assert!(stdout.contains("--mode"), "Missing --mode flag");
     assert!(
-        stdout.contains("--master-port"),
-        "Missing --master-port flag"
+        stdout.contains("--primary-port"),
+        "Missing --primary-port flag"
     );
-    assert!(stdout.contains("--slave-port"), "Missing --slave-port flag");
-    assert!(stdout.contains("--max-slaves"), "Missing --max-slaves flag");
+    assert!(
+        stdout.contains("--replica-port"),
+        "Missing --replica-port flag"
+    );
+    assert!(
+        stdout.contains("--max-replicas"),
+        "Missing --max-replicas flag"
+    );
     assert!(stdout.contains("--upstream"), "Missing --upstream flag");
     assert!(stdout.contains("--key"), "Missing --key flag");
     assert!(stdout.contains("--key-file"), "Missing --key-file flag");
@@ -118,7 +124,7 @@ fn help_shows_new_proxy_options() {
 
 #[test]
 fn old_port_flag_still_works() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp2026"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp-next"))
         .args(["--port", "9999", "--help"])
         .output()
         .expect("failed to execute binary");
@@ -127,7 +133,7 @@ fn old_port_flag_still_works() {
 
 #[test]
 fn mode_proxy_help_succeeds() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp2026"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp-next"))
         .args(["--mode", "proxy", "--upstream", "127.0.0.1:9998", "--help"])
         .output()
         .expect("failed to execute binary");
@@ -136,29 +142,29 @@ fn mode_proxy_help_succeeds() {
 
 #[test]
 fn test_serve_mode_help() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp2026"))
-        .args(["--mode", "serve", "--slave-port", "9995", "--help"])
+    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp-next"))
+        .args(["--mode", "serve", "--replica-port", "9995", "--help"])
         .output()
         .expect("failed to execute binary");
     assert!(output.status.success());
 }
 
 #[test]
-fn test_master_slave_same_port_rejected() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp2026"))
+fn test_primary_replica_same_port_rejected() {
+    let output = Command::new(env!("CARGO_BIN_EXE_rtltcp-next"))
         .args([
             "--mode",
             "serve",
-            "--master-port",
+            "--primary-port",
             "1234",
-            "--slave-port",
+            "--replica-port",
             "1234",
         ])
         .output()
         .expect("failed to execute binary");
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("slave-port must differ from master-port"));
+    assert!(stderr.contains("replica-port must differ from primary-port"));
 }
 
 // ============================================================================

@@ -1,5 +1,5 @@
 [package]
-name = "rtltcp2026"
+name = "rtltcp-next"
 description = "A rust implementation of rtl-tcp with better buffering and support for systemd socket activation."
 version = "0.11.0"
 authors = ["Niclas Hoyer <info@niclashoyer.de>"]

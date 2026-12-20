@@ -1,4 +1,4 @@
-//! rtltcp2026 library
+//! rtltcp-next library
 
 pub mod capture;
 pub mod control;

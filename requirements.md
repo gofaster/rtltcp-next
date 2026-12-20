@@ -5,7 +5,7 @@ Date: 2026-05-22
 
 ## Overview
 
-Two companion CLI tools for the rtltcp2026 project:
+Two companion CLI tools for the rtltcp-next project:
 - **rtltcp-capture** — connects to any RTL_TCP server and saves raw IQ data with timing metadata to a file
 - **rtltcp-replay** — serves as an RTL_TCP server reading from a previously captured file, streaming data to a client at configurable speed
 
@@ -17,7 +17,7 @@ These tools enable offline debugging, test repeatability, and stress testing wit
 
 ### REQ-001: Capture connects to RTL_TCP server
 The capture tool shall connect to any RTL_TCP-compatible server at a user-specified host and port.
-- **Acceptance:** Connection succeeds against a live rtltcp2026 server (serve mode slave port, proxy mode slave port, or single-client serve).
+- **Acceptance:** Connection succeeds against a live rtltcp-next server (serve mode replica port, proxy mode replica port, or single-client serve).
 
 ### REQ-002: Capture reads magic packet
 Upon connection, the capture tool shall read the 12-byte RTL_TCP magic packet from the server and store it in the capture file header.
@@ -96,7 +96,7 @@ Both tools shall produce a human-readable error message for invalid arguments, c
 ## Out of Scope
 
 - **Encrypted capture/replay**: Capturing from or replaying over an encrypted RTL_TCP chain is not supported in this version. Capture connects in plain mode only.
-- **Multi-client replay**: Replay serves exactly one client per invocation. No slave fan-out.
+- **Multi-client replay**: Replay serves exactly one client per invocation. No replica fan-out.
 - **Capture filtering**: No option to filter or transform captured data (e.g., decimate, convert format).
 - **Remote replay server**: Replay binds locally only.
 - **Live streaming**: Replay plays from a static file, not from a live pipe or network source.

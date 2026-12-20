@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use clap::Parser;
 use tracing::{error, info};
 
-use rtltcp2026::capture::{self, CaptureChunk, CaptureHeader};
+use rtltcp_next::capture::{self, CaptureChunk, CaptureHeader};
 
 #[derive(Parser, Debug)]
 #[clap(

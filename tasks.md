@@ -88,7 +88,7 @@ Depends on: design.md v1.0
 - [ ] **TASK-018** [NFR-003] Test error paths: missing file, no server at host:port, corrupted capture file, invalid args.
   - **Verify:** Each error produces a clear human-readable message, not a panic.
 
-- [ ] **TASK-019** [REQ-001..REQ-015] Manual end-to-end test: start rtltcp2026 in serve mode with slave port, capture from slave port, replay captured file, connect a third client to replay.
+- [ ] **TASK-019** [REQ-001..REQ-015] Manual end-to-end test: start rtltcp-next in serve mode with replica port, capture from replica port, replay captured file, connect a third client to replay.
   - **Verify:** The third client receives valid data identical to the original serve mode stream (structure-wise; exact bytes may differ due to timing).
 
 ---

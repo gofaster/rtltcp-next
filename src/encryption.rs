@@ -1,5 +1,5 @@
 //! Encrypted proxy chain: authenticated encryption of the link between a
-//! proxy and its upstream rtltcp2026 server, using XChaCha20-Poly1305 with a
+//! proxy and its upstream rtltcp-next server, using XChaCha20-Poly1305 with a
 //! pre-shared 32-byte key (`--key` / `--key-file`).
 //!
 //! # Protocol
@@ -50,7 +50,7 @@ const CHAIN_ACK_ENCRYPTED: u8 = 0x01;
 
 const PREFIX_LEN: usize = 16;
 const TAG_LEN: usize = 16;
-const CONFIRMATION: &[u8] = b"rtltcp2026 encrypted chain v1";
+const CONFIRMATION: &[u8] = b"rtltcp-next encrypted chain v1";
 
 /// The 0xF0 chain probe a proxy sends to its upstream.
 pub fn chain_probe() -> [u8; 5] {

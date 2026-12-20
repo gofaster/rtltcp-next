@@ -212,9 +212,9 @@ No new dependencies required. Both binaries use:
 - `clap` (already in workspace)
 - `tracing` + `tracing-subscriber` (already in workspace)
 - `ctrlc` (already in workspace)
-- `rtltcp2026` library for shared constants and capture module
+- `rtltcp_next` library for shared constants and capture module
 
-The `rtltcp2026` lib crate gains `pub mod capture;` to expose the format module.
+The `rtltcp_next` lib crate gains `pub mod capture;` to expose the format module.
 
 ---
 
@@ -246,6 +246,6 @@ The `rtltcp2026` lib crate gains `pub mod capture;` to expose the format module.
 ## Open Questions
 
 1. **Buffer flush size reporting**: Should the capture tool print individual flush sizes, or just aggregate at the end? (Current design: aggregate only.)
-2. **Replay multiple connections**: Replay accepts one client and exits. Should we loop back to `accept()` after disconnect (like serve mode's master reconnection)? Currently: no — single client, single connection.
+2. **Replay multiple connections**: Replay accepts one client and exits. Should we loop back to `accept()` after disconnect (like serve mode's primary reconnection)? Currently: no — single client, single connection.
 3. **Clock source for capture timestamps**: Using `CLOCK_MONOTONIC`. On Linux, `std::time::Instant` uses `CLOCK_MONOTONIC`. Is there a need for wall-clock timestamps?
 4. **Replay speed precision**: `sleep` uses `std::thread::sleep(Duration::from_nanos(...))`. Nanosecond precision is supported but Linux may round to ~50 µs depending on kernel config. Is that acceptable?

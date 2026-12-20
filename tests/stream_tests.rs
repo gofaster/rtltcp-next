@@ -6,7 +6,7 @@ use std::time::Duration;
 
 #[test]
 fn test_broadcast_send_recv() {
-    let (tx, _rx) = rtltcp2026::stream::new_broadcast(16);
+    let (tx, _rx) = rtltcp_next::stream::new_broadcast(16);
     let mut rx1 = tx.subscribe();
     let mut rx2 = tx.subscribe();
 
@@ -22,7 +22,7 @@ fn test_broadcast_send_recv() {
 #[test]
 fn test_broadcast_lag() {
     use tokio::sync::broadcast::error::TryRecvError;
-    let (tx, _rx) = rtltcp2026::stream::new_broadcast(4);
+    let (tx, _rx) = rtltcp_next::stream::new_broadcast(4);
     let mut rx = tx.subscribe();
 
     for _ in 0..4 {
@@ -38,7 +38,7 @@ fn test_broadcast_lag() {
 
 #[test]
 fn test_writer_loop_exits_on_flag() {
-    let (tx, _rx) = rtltcp2026::stream::new_broadcast(16);
+    let (tx, _rx) = rtltcp_next::stream::new_broadcast(16);
     let rx = tx.subscribe();
     let should_exit = Arc::new(AtomicBool::new(false));
 
@@ -46,7 +46,7 @@ fn test_writer_loop_exits_on_flag() {
 
     let we = should_exit.clone();
     let handle = thread::spawn(move || {
-        rtltcp2026::stream::write_client_loop(writer, rx, &we);
+        rtltcp_next::stream::write_client_loop(writer, rx, &we);
     });
 
     tx.send(vec![0x42u8; 32]).unwrap();

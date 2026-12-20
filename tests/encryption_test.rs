@@ -1,6 +1,6 @@
 //! The encrypted chain's public API over real TCP sockets.
 
-use rtltcp2026::encryption::{proxy_handshake, upstream_handshake, KEY_LEN};
+use rtltcp_next::encryption::{proxy_handshake, upstream_handshake, KEY_LEN};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
