@@ -8,7 +8,7 @@ ConditionPathIsDirectory=/dev/bus/usb
 
 [Service]
 Type=notify
-ExecStart=/usr/local/bin/rtltcp
+ExecStart=/usr/local/bin/rtltcp-next
 TimeoutStopSec=5
 
 # Security hardening directives

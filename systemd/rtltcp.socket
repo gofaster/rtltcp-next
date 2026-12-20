@@ -3,7 +3,7 @@ Description=RTL TCP Socket
 PartOf=rtltcp.service
 
 [Socket]
-ListenStream=[::]:1234
+ListenStream=127.0.0.1:1234
 
 [Install]
 WantedBy=sockets.target
