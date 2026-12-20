@@ -8,7 +8,7 @@ use tracing::{debug, info};
 
 pub struct UpstreamConnection {
     pub stream: TcpStream,
-    /// The upstream answered the 0xF0 chain probe (it is an rtltcp2026 server).
+    /// The upstream answered the 0xF0 chain probe (it is an rtltcp-next server).
     pub is_chain: bool,
     /// Set when the link is encrypted; split it over the stream to read
     /// samples and send commands.
@@ -16,7 +16,7 @@ pub struct UpstreamConnection {
     pub magic_packet: [u8; 12],
 }
 
-/// Connect to the upstream, detect an rtltcp2026 chain, and, when a key is
+/// Connect to the upstream, detect an rtltcp-next chain, and, when a key is
 /// given, establish the encrypted session.
 ///
 /// Encryption must be configured the same way at both ends. A key on only
@@ -43,7 +43,7 @@ pub fn connect_upstream(
     stream.write_all(&encryption::chain_probe())?;
 
     let mut ack = [0u8; 5];
-    // None: not an rtltcp2026 upstream; Some(true): it requires encryption.
+    // None: not an rtltcp-next upstream; Some(true): it requires encryption.
     let upstream_encrypted = match stream.read_exact(&mut ack) {
         Ok(()) if ack[0] == control::CMD_CHAIN_DETECT => {
             info!("chain detection: upstream supports proxy protocol");
@@ -59,14 +59,14 @@ pub fn connect_upstream(
         (Some(_), None) => {
             return Err(RtlTcpError::Config(
                 "--key is set, but the upstream did not answer the chain probe, so it is not an \
-                 rtltcp2026 server that can encrypt"
+                 rtltcp-next server that can encrypt"
                     .into(),
             ))
         }
         (Some(_), Some(false)) => {
             return Err(RtlTcpError::Config(
                 "--key is set, but the upstream has no key; start it with the same --key or \
-                 --key-file (and --slave-port)"
+                 --key-file (and --replica-port)"
                     .into(),
             ))
         }

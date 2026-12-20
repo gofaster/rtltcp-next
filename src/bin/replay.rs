@@ -7,9 +7,9 @@ use std::time::Duration;
 use clap::Parser;
 use tracing::{debug, error, info, warn};
 
-use rtltcp2026::capture;
-use rtltcp2026::control;
-use rtltcp2026::stream::is_disconnect_err;
+use rtltcp_next::capture;
+use rtltcp_next::control;
+use rtltcp_next::stream::is_disconnect_err;
 
 #[derive(Parser, Debug)]
 #[clap(name = "rtltcp-replay", about = "Replay a captured RTL_TCP stream")]

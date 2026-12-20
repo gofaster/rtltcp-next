@@ -1,8 +1,8 @@
 //! `proxy::connect_upstream` against fake upstreams: chain detection and
 //! every combination of keys at the two ends.
 
-use rtltcp2026::encryption::{self, Key, KEY_LEN};
-use rtltcp2026::error::RtlTcpError;
+use rtltcp_next::encryption::{self, Key, KEY_LEN};
+use rtltcp_next::error::RtlTcpError;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
@@ -15,9 +15,9 @@ const HEADER: &[u8; 12] = b"RTL0\x00\x00\x00\x05\x00\x00\x00\x1d";
 enum Upstream {
     /// A plain rtl_tcp server: never answers the probe.
     NoAck,
-    /// An rtltcp2026 server without a key.
+    /// An rtltcp-next server without a key.
     Plain,
-    /// An rtltcp2026 server with this key.
+    /// An rtltcp-next server with this key.
     Encrypted(Key),
 }
 
@@ -61,11 +61,11 @@ where
 fn connect(
     port: u16,
     key: Option<Key>,
-) -> Result<rtltcp2026::proxy::UpstreamConnection, RtlTcpError> {
-    rtltcp2026::proxy::connect_upstream("127.0.0.1", port, key, Duration::from_millis(200))
+) -> Result<rtltcp_next::proxy::UpstreamConnection, RtlTcpError> {
+    rtltcp_next::proxy::connect_upstream("127.0.0.1", port, key, Duration::from_millis(200))
 }
 
-fn config_error(r: Result<rtltcp2026::proxy::UpstreamConnection, RtlTcpError>) -> String {
+fn config_error(r: Result<rtltcp_next::proxy::UpstreamConnection, RtlTcpError>) -> String {
     match r {
         Err(RtlTcpError::Config(msg)) => msg,
         Err(e) => panic!("expected a configuration error, got {e}"),

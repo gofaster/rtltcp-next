@@ -4,7 +4,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use rtltcp2026::capture::{self, CaptureChunk, CaptureHeader};
+use rtltcp_next::capture::{self, CaptureChunk, CaptureHeader};
 
 /// A port with nothing listening on it, for the capture connection-failure
 /// test. Replay tests don't use this: they bind port 0 in the replay process

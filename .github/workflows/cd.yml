@@ -42,9 +42,9 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          strip target/${{ matrix.target }}/release/rtltcp2026
-          RELEASE_NAME=rtltcp2026-${GITHUB_REF#refs/tags/}-linux-${{ matrix.arch }}
-          tar czvf "$RELEASE_NAME.tar.gz" -C target/${{ matrix.target }}/release rtltcp2026
+          strip target/${{ matrix.target }}/release/rtltcp-next
+          RELEASE_NAME=rtltcp-next-${GITHUB_REF#refs/tags/}-linux-${{ matrix.arch }}
+          tar czvf "$RELEASE_NAME.tar.gz" -C target/${{ matrix.target }}/release rtltcp-next
           sha256sum "$RELEASE_NAME.tar.gz" > "$RELEASE_NAME.sha256"
           mkdir -p artifacts
           mv "$RELEASE_NAME.tar.gz" "$RELEASE_NAME.sha256" artifacts/
@@ -76,10 +76,10 @@ jobs:
           gh release create "${{ github.ref_name }}" \
             --title "${{ github.ref_name }}" \
             --notes "Release $(date)" \
-            artifacts/rtltcp2026-*.tar.gz \
-            artifacts/rtltcp2026-*.sha256 || \
+            artifacts/rtltcp-next-*.tar.gz \
+            artifacts/rtltcp-next-*.sha256 || \
           gh release upload "${{ github.ref_name }}" \
-            artifacts/rtltcp2026-*.tar.gz \
-            artifacts/rtltcp2026-*.sha256 --clobber
+            artifacts/rtltcp-next-*.tar.gz \
+            artifacts/rtltcp-next-*.sha256 --clobber
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

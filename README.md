@@ -1,7 +1,6 @@
-# rtltcp-2026
+# rtltcp-next
 
-[![CI](https://github.com/dlasher/rtltcp2026/workflows/CI/badge.svg)](https://github.com/dlasher/rtltcp2026/actions)
-[![Crates.io](https://img.shields.io/crates/v/rtltcp2026.svg)](https://crates.io/crates/rtltcp2026)
+[![CI](https://github.com/gofaster/rtltcp-next/workflows/CI/badge.svg)](https://github.com/gofaster/rtltcp-next/actions)
 [![Rust Version](https://img.shields.io/badge/rust-1.75%2B-blue)](https://www.rust-lang.org)
 
 Fork of [dlasher/rtltcp2026](https://github.com/dlasher/rtltcp2026), which is a fork of [niclashoyer/rtltcp](https://github.com/niclashoyer/rtltcp) with stability, security, and performance improvements for production use.
@@ -9,7 +8,7 @@ Fork of [dlasher/rtltcp2026](https://github.com/dlasher/rtltcp2026), which is a 
 ## Key Enhancements over Original
 
 ### Multi-Client Proxy Architecture (v0.9.0+)
-- **Serve mode** with a driver (master) connection and up to 10 read-only consumer (slave) connections. One USB device, many clients.
+- **Serve mode** with a driver (primary) connection and, with `--replica-port`, up to 10 read-only consumer (replica) connections. One USB device, many clients.
 - **Proxy mode** chains multiple rtltcp servers together, relaying IQ data across the network. Upstream chain detection uses a 0xF0 protocol probe.
 - **Optional authenticated encryption** (XChaCha20-Poly1305) between a proxy and its upstream protects IQ data and commands in transit.
 - **tokio::sync::broadcast** fan-out delivers identical IQ data to every connected client from a single USB read loop.
@@ -26,17 +25,17 @@ Fork of [dlasher/rtltcp2026](https://github.com/dlasher/rtltcp2026), which is a 
 - Signal handling cleans up device resources and threads on shutdown.
 
 ### Tooling & Quality
-- 170+ test cases cover edge cases, protocol parsing, broadcast fan-out, chain detection, encryption round-trips, and graceful shutdown.
+- 250+ test cases cover edge cases, protocol parsing, broadcast fan-out, chain detection, encryption round-trips, and graceful shutdown.
 - Dependencies use semver-compatible ranges with `Cargo.lock` for reproducible builds.
 
 ## Features
-- **Multi-client serve**: One USB device, one master client drives commands, up to 10 slave clients receive IQ data.
+- **Multi-client serve**: One USB device, one primary client drives commands, up to 10 replica clients receive IQ data.
 - **Proxy chaining**: Chain rtltcp servers together. Supports optional authenticated encryption (XChaCha20-Poly1305) between links.
 - **Chain detection**: Downstream proxies automatically detect upstream proxy support via 0xF0 protocol probe with 500ms timeout.
 - Custom error type prevents crashes on client disconnect or device errors.
 - Signal handler shuts down device resources and threads cleanly.
 - Client IP logging, DoS protection, input validation.
-- systemd socket activation keeps the USB dongle cool when idle.
+- systemd socket activation leaves the USB dongle idle until the first client connects.
 - Runs reliably on Linux (x86_64, ARM via local build).
 - Rate limiting prevents command flooding attacks.
 - Input validation rejects out-of-range values before they reach hardware.
@@ -45,12 +44,12 @@ Fork of [dlasher/rtltcp2026](https://github.com/dlasher/rtltcp2026), which is a 
 
 ### Network Security
 - Listens on `127.0.0.1` by default. No accidental network exposure.
-- 30s timeouts and 50ms command interval prevent Slowloris and command flooding.
+- 30s timeouts and a 10ms minimum command interval prevent Slowloris and command flooding.
 - All command payloads validated against hardware-safe ranges.
 - Client IP logged on connection for security auditing.
 - Server warns when binding to `0.0.0.0` or `::`.
-- **Multi-client**: Master connection drives hardware commands; slave connections are write-only (no hardware access).
-- **Proxy**: The upstream link can be encrypted and authenticated with a pre-shared 32-byte key. With a key, the upstream's master port only accepts an encrypted proxy holding the same key; other masters are disconnected before any command is applied.
+- **Multi-client**: Primary connection drives hardware commands; replica connections are read-only (no hardware access).
+- **Proxy**: The upstream link can be encrypted and authenticated with a pre-shared 32-byte key. With a key, the upstream's primary port only accepts an encrypted proxy holding the same key; other primaries are disconnected before any command is applied.
 
 ### System Security
 - systemd service files restrict process capabilities, namespaces, and syscalls.
@@ -62,20 +61,22 @@ Fork of [dlasher/rtltcp2026](https://github.com/dlasher/rtltcp2026), which is a 
 
 ### Download the latest binary release
 
-Grab the [latest release](https://github.com/dlasher/rtltcp2026/releases):
+Grab the [latest release](https://github.com/gofaster/rtltcp-next/releases):
+
+> **Note:** v0.11.0 was released before the project was renamed. Its archives and binary are still named `rtltcp2026`, and it only accepts the old flag names (`--master-port`, `--slave-port`, `--max-slaves`). The examples below use the new names, which need a build from source until the next release.
 
 ```bash
 # x86_64 Linux
-wget https://github.com/dlasher/rtltcp2026/releases/download/v0.8.0/rtltcp2026-v0.8.0-linux-x86_64.tar.gz
-tar xzf rtltcp2026-v0.8.0-linux-x86_64.tar.gz
-sudo mv rtltcp2026 /usr/local/bin/
-chmod +x /usr/local/bin/rtltcp2026
+wget https://github.com/gofaster/rtltcp-next/releases/download/v0.11.0/rtltcp2026-v0.11.0-linux-x86_64.tar.gz
+tar xzf rtltcp2026-v0.11.0-linux-x86_64.tar.gz
+sudo mv rtltcp2026 /usr/local/bin/rtltcp-next
+chmod +x /usr/local/bin/rtltcp-next
 
 # aarch64 Linux (Odroid, Raspberry Pi 4/5, etc.)
-wget https://github.com/dlasher/rtltcp2026/releases/download/v0.8.0/rtltcp2026-v0.8.0-linux-aarch64.tar.gz
-tar xzf rtltcp2026-v0.8.0-linux-aarch64.tar.gz
-sudo mv rtltcp2026 /usr/local/bin/
-chmod +x /usr/local/bin/rtltcp2026
+wget https://github.com/gofaster/rtltcp-next/releases/download/v0.11.0/rtltcp2026-v0.11.0-linux-aarch64.tar.gz
+tar xzf rtltcp2026-v0.11.0-linux-aarch64.tar.gz
+sudo mv rtltcp2026 /usr/local/bin/rtltcp-next
+chmod +x /usr/local/bin/rtltcp-next
 ```
 
 ### Build from source
@@ -86,24 +87,24 @@ Requirements:
 - libsystemd-dev
 
 ```bash
-git clone https://github.com/dlasher/rtltcp2026.git
-cd rtltcp2026
+git clone https://github.com/gofaster/rtltcp-next.git
+cd rtltcp-next
 cargo build --release
-sudo cp target/release/rtltcp2026 /usr/local/bin/
+sudo cp target/release/rtltcp-next /usr/local/bin/
 ```
 
 ### Building for ARM (aarch64)
 
-Pre-built binaries only cover x86_64 Linux. On ARM hardware (Odroid, Raspberry Pi):
+Pre-built binaries cover x86_64 and aarch64 Linux. To build on the ARM device itself (Odroid, Raspberry Pi):
 
 ```bash
 sudo apt install -y librtlsdr-dev libsystemd-dev build-essential pkg-config
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source ~/.cargo/env
-git clone https://github.com/dlasher/rtltcp2026.git
-cd rtltcp2026
+git clone https://github.com/gofaster/rtltcp-next.git
+cd rtltcp-next
 cargo build --release
-sudo cp target/release/rtltcp2026 /usr/local/bin/
+sudo cp target/release/rtltcp-next /usr/local/bin/
 ```
 
 Builds natively on the target device. No cross-compilation toolchain needed.
@@ -113,20 +114,18 @@ Builds natively on the target device. No cross-compilation toolchain needed.
 ### Command Line Options
 
 ```
-rtltcp2026
+An I/Q spectrum server for RTL2832 based DVB-T receivers
 
-an I/Q spectrum server for RTL2832 based DVB-T receivers
-
-Usage: rtltcp2026 [OPTIONS]
+Usage: rtltcp-next [OPTIONS]
 
 Options:
       --mode <MODE>                    operating mode: "serve" (default) or "proxy"
                                        [default: serve] [possible values: serve, proxy]
   -a, --address <ADDRESS>              listen address [default: 127.0.0.1]
-  -p, --master-port <MASTER_PORT>      master port — accepts the driver connection
+  -p, --primary-port <PRIMARY_PORT>    primary port — accepts the driver connection
                                        (alias for --port) [default: 1234]
-      --slave-port <SLAVE_PORT>        slave port — accepts read-only consumer connections
-      --max-slaves <MAX_SLAVES>        maximum number of connected slaves [default: 10]
+      --replica-port <REPLICA_PORT>    replica port — accepts read-only consumer connections
+      --max-replicas <MAX_REPLICAS>    maximum number of connected replicas [default: 10]
       --upstream <UPSTREAM>            upstream rtltcp server (host:port) for proxy mode
       --key <KEY>                      hex-encoded 32-byte encryption key
       --key-file <KEY_FILE>            path to 32-byte raw encryption key file
@@ -134,8 +133,8 @@ Options:
                                        unique prefix or suffix) [default: 0]
                                        [aliases: device-index]
   -b, --buffers <BUFFERS>              number of decoding buffers [default: 15]
-  -s, --tcp-buffers <TCP_BUFFERS>      tcp sending buffer size (bytes)
-                                       [default: 512000, range: 1-10485760]
+  -s, --tcp-buffers <TCP_BUFFERS>      tcp sending buffer size in bytes (1-10485760)
+                                       [default: 512000]
       --read-timeout <READ_TIMEOUT>    socket read timeout in seconds [default: 30]
       --write-timeout <WRITE_TIMEOUT>  socket write timeout in seconds [default: 30]
       --whitelist <WHITELIST>          IP whitelist (CIDR notation)
@@ -154,7 +153,7 @@ Options:
 
 ### Modes
 
-**serve** (default) — Attach to a local RTL-SDR device. Accept one master client that drives commands and up to 10 slave clients that receive IQ data read-only.
+**serve** (default) — Attach to a local RTL-SDR device. Without `--replica-port`, serve one client at a time, like upstream `rtl_tcp`. With `--replica-port`, accept one primary client that drives commands and up to `--max-replicas` (default 10) replica clients that receive IQ data read-only.
 
 **proxy** — Connect to an upstream rtltcp server and relay IQ data to local clients. Optionally encrypt the upstream link (XChaCha20-Poly1305, pre-shared key).
 
@@ -163,9 +162,9 @@ Options:
 #### Basic usage (single client, backward compatible)
 
 ```bash
-rtltcp2026                          # localhost:1234, device 0
-rtltcp2026 -p 8000                  # custom port
-rtltcp2026 --address 0.0.0.0        # all interfaces
+rtltcp-next                          # localhost:1234, device 0
+rtltcp-next -p 8000                  # custom port
+rtltcp-next --address 0.0.0.0        # all interfaces
 ```
 
 #### Initial device settings
@@ -173,8 +172,8 @@ rtltcp2026 --address 0.0.0.0        # all interfaces
 Like upstream `rtl_tcp`, the device is set up at startup; a client can change any of it afterwards with protocol commands:
 
 ```bash
-rtltcp2026 -f 162.4M --samplerate 2.4M -g 29.7 -P 1   # AIS, manual gain, ppm correction
-rtltcp2026 -f 1090M --samplerate 2M -T                # ADS-B with a powered LNA
+rtltcp-next -f 162.4M --samplerate 2.4M -g 29.7 -P 1   # AIS, manual gain, ppm correction
+rtltcp-next -f 1090M --samplerate 2M -T                # ADS-B with a powered LNA
 ```
 
 | Flag | rtl_tcp | Default | Notes |
@@ -191,29 +190,35 @@ The device is opened at startup, so a wrong `--device` is reported immediately. 
 
 #### Multi-client serve: one USB, many consumers
 
-Start the server with a slave port:
+Start the server with a replica port:
 
 ```bash
-rtltcp2026 \
+rtltcp-next \
   --mode serve \
-  --master-port 1234 \
-  --slave-port 1235
+  --primary-port 1234 \
+  --replica-port 1235
 ```
 
-Connect the master (drives hardware — frequency, gain, etc.):
+At startup the server logs the ports it listens on:
+
+```
+INFO rtltcp_next: listening on 127.0.0.1: primary port 1234, replica port 1235
+```
+
+Connect the primary (drives hardware — frequency, gain, etc.):
 
 ```bash
 # gqrx, rtl_433, or custom client on port 1234
 ```
 
-Connect one or more read-only slaves:
+Connect one or more read-only replicas:
 
 ```bash
 # Additional clients on port 1235 — all receive identical IQ data
 # rtl_433 --direct ... or another rtltcp-compatible client
 ```
 
-Master commands set frequency and gain; slaves just consume IQ data. Slaves cannot send commands to the hardware.
+Primary commands set frequency and gain; replicas just consume IQ data. Replicas cannot send commands to the hardware.
 
 #### Proxy chain
 
@@ -221,34 +226,33 @@ Connect two rtltcp servers, where the downstream serves multiple clients from up
 
 ```bash
 # Upstream: local SDR on port 9991
-rtltcp2026 --mode serve --master-port 9991
+rtltcp-next --mode serve --primary-port 9991
 
 # Downstream proxy: relays upstream IQ to local clients
-rtltcp2026 \
+rtltcp-next \
   --mode proxy \
-  --master-port 1234 \
-  --slave-port 1235 \
+  --primary-port 1234 \
+  --replica-port 1235 \
   --upstream 127.0.0.1:9991
 ```
 
-Connect the downstream master to proxy (relays commands upstream):
+Connect the downstream primary to proxy (relays commands upstream):
 
 ```bash
 # This client's frequency/gain/etc commands are forwarded to the upstream SDR
-rtltcp2026 --port 1234   # connects to the proxy as master
-# Or any rtl-tcp compatible client
+rtl_433 -d rtl_tcp:127.0.0.1:1234   # or any rtl-tcp compatible client
 ```
 
-Connect read-only slaves to the proxy:
+Connect read-only replicas to the proxy:
 
 ```bash
 # These clients receive IQ data relayed from upstream via the proxy
-# Multiple slaves on port 1235 get identical IQ data
+# Multiple replicas on port 1235 get identical IQ data
 ```
 
 #### Encrypted proxy chain
 
-Encrypt and authenticate the link between a proxy and its upstream with a pre-shared key. **Both ends need the same key**, and the upstream must run multi-client serve mode (`--slave-port`):
+Encrypt and authenticate the link between a proxy and its upstream with a pre-shared key. **Both ends need the same key**, and the upstream must run multi-client serve mode (`--replica-port`):
 
 ```bash
 # Generate a 32-byte key and copy it to both machines
@@ -256,17 +260,17 @@ head -c 32 /dev/urandom > /etc/rtltcp/proxy.key
 chmod 600 /etc/rtltcp/proxy.key
 
 # Upstream SDR server, with the key
-rtltcp2026 \
+rtltcp-next \
   --mode serve \
-  --master-port 9991 \
-  --slave-port 9992 \
+  --primary-port 9991 \
+  --replica-port 9992 \
   --key-file /etc/rtltcp/proxy.key
 
 # Downstream proxy, with the same key
-rtltcp2026 \
+rtltcp-next \
   --mode proxy \
-  --master-port 1234 \
-  --slave-port 1235 \
+  --primary-port 1234 \
+  --replica-port 1235 \
   --upstream upstream-host:9991 \
   --key-file /etc/rtltcp/proxy.key
 ```
@@ -274,37 +278,37 @@ rtltcp2026 \
 Or provide the key as a hex string: `--key <64-hex-chars>`.
 
 - A key on only one end, or different keys, is an error: the proxy refuses to start with a message saying which, and the upstream applies no command it cannot authenticate.
-- With a key, the upstream's **master port only accepts an encrypted proxy**. A plain rtl_tcp client connecting there gets the header and is disconnected at its first command. The **slave port stays unencrypted** and read-only, so firewall it if the samples are sensitive.
-- The proxy's own master and slave ports are not encrypted; encryption covers the proxy ↔ upstream link.
+- With a key, the upstream's **primary port only accepts an encrypted proxy**. A plain rtl_tcp client connecting there gets the header and is disconnected at its first command. The **replica port stays unencrypted** and read-only, so firewall it if the samples are sensitive.
+- The proxy's own primary and replica ports are not encrypted; encryption covers the proxy ↔ upstream link.
 - Single-client serve mode has no encryption; `--key` is rejected there.
 
-#### Maximum slaves
+#### Maximum replicas
 
 ```bash
-rtltcp2026 \
+rtltcp-next \
   --mode serve \
-  --master-port 1234 \
-  --slave-port 1235 \
-  --max-slaves 5
+  --primary-port 1234 \
+  --replica-port 1235 \
+  --max-replicas 5
 ```
 
-Limits concurrent slave connections. Default is 10.
+Limits concurrent replica connections. Default is 10.
 
 #### Custom timeout settings
 
 ```bash
-rtltcp2026 --read-timeout 60 --write-timeout 60
-rtltcp2026 --read-timeout 10 --write-timeout 10
+rtltcp-next --read-timeout 60 --write-timeout 60
+rtltcp-next --read-timeout 10 --write-timeout 10
 ```
 
 #### Production-ready multi-client
 
 ```bash
-rtltcp2026 \
+rtltcp-next \
   --address 127.0.0.1 \
-  --master-port 1234 \
-  --slave-port 1235 \
-  --max-slaves 10 \
+  --primary-port 1234 \
+  --replica-port 1235 \
+  --max-replicas 10 \
   --device 0 \
   --buffers 20 \
   --tcp-buffers 1024000 \
@@ -315,15 +319,15 @@ rtltcp2026 \
 #### Multiple device setup (legacy single-client)
 
 ```bash
-rtltcp2026 --device 0 --port 1234 &
-rtltcp2026 --device 1 --port 1235 &
+rtltcp-next --device 0 --port 1234 &
+rtltcp-next --device 1 --port 1235 &
 ```
 
 Indexes can change when dongles are re-plugged or the host reboots. To pin each server to a specific dongle, select it by serial number instead:
 
 ```bash
-rtltcp2026 --device ADSB-1090 --port 1234 &
-rtltcp2026 --device AIS-162 --port 1235 &
+rtltcp-next --device ADSB-1090 --port 1234 &
+rtltcp-next --device AIS-162 --port 1235 &
 ```
 
 `--device` is matched the way upstream `rtl_tcp -d` matches it: first as an index (if it is a number and in range), then as an exact serial, then as a serial prefix, then as a serial suffix. A prefix or suffix matching several dongles is rejected rather than picking one. Because a number is tried as an index first, a numeric serial such as `00000001` selects index 1 whenever that index exists. Many dongles ship with that serial, so give each one a unique, non-numeric serial with `rtl_eeprom -d <index> -s <serial>`. The devices found, and the one selected, are logged at startup. `--device-index` still works as an alias.
@@ -332,14 +336,14 @@ rtltcp2026 --device AIS-162 --port 1235 &
 
 ```bash
 # Using gqrx, SDR#, rtl_433, or any rtl-tcp compatible client
-# Connect to your server's IP on port 1234 (master) or port 1235 (slave)
+# Connect to your server's IP on port 1234 (primary) or port 1235 (replica)
 ```
 
 ### Using Systemd Socket Activation
 
-systemd socket activation starts rtltcp only when a client connects. The RTL-SDR dongle stays cool when idle.
+systemd socket activation starts `rtltcp-next` when the first client connects, so the RTL-SDR dongle stays idle until then. After that the server keeps running, with the device open, to serve later clients; stop the service to release the dongle.
 
-Only the **master port** supports socket activation. Slave ports are auto-opened by the process.
+Only the **primary port** supports socket activation. Replica ports are auto-opened by the process.
 
 Create `/etc/systemd/system/rtltcp.service`:
 
@@ -352,7 +356,7 @@ ConditionPathExists=/dev/bus/usb/
 
 [Service]
 Type=notify
-ExecStart=/usr/local/bin/rtltcp2026 --mode serve --slave-port 1235
+ExecStart=/usr/local/bin/rtltcp-next --mode serve --replica-port 1235
 TimeoutStopSec=5
 
 # Security hardening directives
@@ -411,7 +415,7 @@ ConditionPathExistsGlob=/dev/bus/usb/*/*
 
 [Service]
 Type=notify
-ExecStart=/usr/local/bin/rtltcp2026 --mode serve --slave-port 1235
+ExecStart=/usr/local/bin/rtltcp-next --mode serve --replica-port 1235
 TimeoutStopSec=5
 
 # User/Group isolation
@@ -475,6 +479,26 @@ WantedBy=multi-user.target
 | `CapabilityBoundingSet=` | Drops all Linux capabilities |
 | `UMask=0077` | Restricts file permissions created by the service |
 
+## Capture and Replay Tools
+
+The build also produces two companion tools, for offline debugging and repeatable tests without a live SDR:
+
+- **`rtltcp-capture`** connects to any rtl_tcp server and records the connect header and I/Q data, with timing, to a file.
+- **`rtltcp-replay`** serves a recording as an rtl_tcp server, so a client sees what it would have seen live.
+
+```bash
+# Record 30 seconds from a server's replica port
+rtltcp-capture --host 127.0.0.1 --port 1235 --duration 30 capture.bin
+
+# Serve it on port 1234 at recorded speed, looping
+rtltcp-replay --port 1234 --loop capture.bin
+
+# Twice as fast; --speed 0 sends as fast as the client reads
+rtltcp-replay --port 1234 --speed 2 capture.bin
+```
+
+`rtltcp-capture` options: `--host` (default 127.0.0.1), `--port` (1234), `--duration` in seconds (10), `--timeout` read timeout in seconds (1), `--buffer-mem` in bytes (64 MiB). `rtltcp-replay` options: `--bind` (127.0.0.1), `--port` (1234; 0 picks a free port and prints it as `listening on <addr>`), `--speed` (1), `--loop`.
+
 ## Protocol Commands
 
 The rtl-tcp protocol uses a 5-byte command format: `[command_byte][4-byte big-endian payload]`. Commands 0x01-0x0e match upstream `rtl_tcp`, each calling the same librtlsdr function. Whether a setting takes effect depends on the tuner (for example, offset tuning and IF gain only apply to some tuners); failures are logged.
@@ -497,7 +521,7 @@ The rtl-tcp protocol uses a 5-byte command format: `[command_byte][4-byte big-en
 | Set Bias Tee | 0x0e | Bias tee power on the antenna input | u32 | 0 = off, nonzero = on |
 | Chain Detect | 0xF0 | Probe for proxy chain support | magic "PROX" | (reserved) |
 
-The **Chain Detect** command (0xF0) is a reserved opcode not defined in the original rtl-tcp spec. It is used internally by proxy-mode servers to detect chain support: a downstream proxy sends `[0xF0, 0x50, 0x52, 0x4F, 0x58]` and expects `[0xF0, 0x00, 0x00, 0x00, 0x00]` back within 500ms. If no ACK arrives, the connection proceeds in plain TCP mode.
+The **Chain Detect** command (0xF0) is a reserved opcode not defined in the original rtl-tcp spec. It is used internally by proxy-mode servers to detect chain support: a downstream proxy sends `[0xF0, 0x50, 0x52, 0x4F, 0x58]` and expects `[0xF0, 0x00, 0x00, 0x00, <flags>]` back within 500ms (see "Encryption Handshake" for the flags byte). If no ACK arrives, the connection proceeds in plain TCP mode.
 
 ### Connection Protocol
 
@@ -506,7 +530,7 @@ On connect, the server sends a 12-byte magic packet:
 - Bytes 4-7: Tuner type of the open device (big-endian u32; librtlsdr numbering: 1 = E4000, 2 = FC0012, 3 = FC0013, 4 = FC2580, 5 = R820T, 6 = R828D, 0 = unknown)
 - Bytes 8-11: Number of gain steps the tuner supports (big-endian u32, e.g. 29 for R820T). Clients use it for gain-by-index (0x0d).
 
-In multi-client serve and proxy modes, the magic packet is cached and sent to every connected client (master and slaves alike).
+In multi-client serve and proxy modes, the magic packet is cached and sent to every connected client (primary and replicas alike).
 
 ### Encryption Handshake
 
@@ -523,6 +547,12 @@ All later traffic is framed: a big-endian `u32` ciphertext length, then XChaCha2
 The format is implemented in `src/encryption.rs`. It replaces the unauthenticated ChaCha20 stream of earlier versions, which did not work and is not compatible.
 
 ## Migration Guide
+
+### From v0.11.x to the next release
+
+1. **The binary is renamed from `rtltcp2026` to `rtltcp-next`**, and the library crate from `rtltcp2026` to `rtltcp_next`. Update service files, scripts and `use` paths.
+2. **Master/slave is now primary/replica**: `--master-port` is `--primary-port`, `--slave-port` is `--replica-port`, and `--max-slaves` is `--max-replicas`. The old names still work as hidden aliases, so existing invocations keep running; `-p` and `--port` are unchanged.
+3. **Update both ends of an encrypted chain together.** The handshake changed, so an `rtltcp-next` proxy cannot use a `--key` with an `rtltcp2026` upstream, or the reverse; the proxy stops with "unexpected handshake confirmation". Unencrypted chains are unaffected.
 
 ### From v0.10.x to v0.11.0
 
@@ -576,8 +606,8 @@ Command-line invocations from v0.3.x work without changes.
 cargo build
 cargo build --release
 cargo test --all-features
-RUST_LOG=debug cargo run -- --port 1234
-RUST_LOG=info cargo run -- --port 1234
+RUST_LOG=debug cargo run --bin rtltcp-next -- --port 1234
+RUST_LOG=info cargo run --bin rtltcp-next -- --port 1234
 ```
 
 ## System Requirements

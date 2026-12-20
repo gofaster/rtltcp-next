@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io::{ErrorKind, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -21,6 +21,18 @@ pub fn is_disconnect_err(e: &std::io::Error) -> bool {
             | ErrorKind::ConnectionAborted
             | ErrorKind::NotConnected
     )
+}
+
+/// Log why a client's connection ended: `<role> <peer> disconnected` at info,
+/// with the OS error at debug, when the peer just went away; the error at warn
+/// otherwise. `what` says what failed, e.g. "write failed".
+pub fn log_connection_end(role: &str, peer: SocketAddr, what: &str, e: &std::io::Error) {
+    if is_disconnect_err(e) {
+        info!("{role} {peer} disconnected");
+        debug!("{role} {peer}: {what}: {e}");
+    } else {
+        warn!("{role} {peer}: {what}: {e}");
+    }
 }
 
 /// The connected clients' sockets, so a limit can count the live ones and
@@ -88,35 +100,29 @@ pub fn new_broadcast(
 }
 
 /// Writer loop for a single client: reads from broadcast, writes to TCP.
-/// Exits when `should_exit` is set, channel is closed, or write errors.
+/// Exits when `should_exit` is set or the channel is closed, or returns the
+/// write error that ended it, for the caller to log once.
 pub fn write_client_loop(
     mut stream: impl Write,
     mut rx: broadcast::Receiver<Vec<u8>>,
     should_exit: &AtomicBool,
-) {
+) -> std::io::Result<()> {
     loop {
         if should_exit.load(Ordering::SeqCst) {
             debug!("writer thread: exit flag set, stopping");
-            break;
+            return Ok(());
         }
 
         match rx.try_recv() {
             Ok(buf) => {
-                if let Err(e) = stream.write_all(&buf) {
-                    if is_disconnect_err(&e) {
-                        info!("writer thread: client disconnected: {e}");
-                    } else {
-                        warn!("writer thread: write error, stopping: {e}");
-                    }
-                    break;
-                }
+                stream.write_all(&buf)?;
             }
             Err(broadcast::error::TryRecvError::Empty) => {
                 thread::sleep(Duration::from_micros(100));
             }
             Err(broadcast::error::TryRecvError::Closed) => {
                 debug!("writer thread: broadcast closed, stopping");
-                break;
+                return Ok(());
             }
             Err(broadcast::error::TryRecvError::Lagged(n)) => {
                 warn!("writer thread: lagged by {n} buffers, continuing");
@@ -164,7 +170,7 @@ mod tests {
         r.read_exact(&mut buf).unwrap();
         assert_eq!(buf, vec![0x42; 32]);
         flag.store(true, Ordering::SeqCst);
-        h.join().unwrap();
+        h.join().unwrap().unwrap();
     }
 
     #[test]
@@ -193,7 +199,7 @@ mod tests {
         // `tx` stays alive, so only the failed write can end the loop.
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         thread::spawn(move || {
-            write_client_loop(w, rx, &AtomicBool::new(false));
+            assert!(write_client_loop(w, rx, &AtomicBool::new(false)).is_err());
             let _ = done_tx.send(());
         });
         done_rx
